@@ -56,3 +56,50 @@ Truy cập ứng dụng tại: **http://localhost:5173**
   - Chạy script huấn luyện PyTorch NCF trên GPU: `python backend/notebooks/train_colab_gpu.py`.
 - **Mở rộng dữ liệu lên MovieLens 100K + TMDB tiếng Việt:**
   - Điền `TMDB_API_KEY` vào `.env` và chạy: `python backend/data/fetch_movielens_tmdb.py --limit 1000`.
+
+---
+
+## 4. Hướng dẫn Làm việc Nhóm (Git Workflow & Phân công)
+
+### 4.1. Cài đặt lần đầu cho thành viên mới
+```powershell
+git clone https://github.com/NguyenNgocHoang-N23DCCN021-PTIT/movie-recommender.git
+cd movie-recommender
+```
+Sau đó làm theo **Mục 2** để tạo `.venv` cho `backend/` và `npm install` cho `frontend/`.
+
+### 4.2. Quy tắc làm việc với Git (Tránh xung đột code)
+**KHÔNG push trực tiếp lên `main`**, mỗi người làm trên nhánh riêng theo chức năng:
+
+```powershell
+# 1. Cập nhật code mới nhất từ main trước khi làm
+git checkout main
+git pull origin main
+
+# 2. Tạo nhánh riêng cho phần việc của mình
+git checkout -b feat/ten-thanh-vien-tinh-nang
+# Ví dụ: feat/hoang-colab-ncf, feat/an-vietnamese-nlp, feat/binh-ui-chatbot
+
+# 3. Code xong -> kiểm tra, commit & push nhánh của mình
+git status
+git add .
+git commit -m "feat: mô tả ngắn gọn thay đổi"
+git push -u origin feat/ten-thanh-vien-tinh-nang
+```
+4. Lên GitHub bấm **Compare & pull request** $\rightarrow$ nhờ nhóm trưởng / thành viên khác review rồi **Merge vào `main`**.
+
+### 4.3. Gợi ý phân chia công việc theo vai trò (Nhóm 3–4 người)
+
+| Vai trò | Thư mục phụ trách chính | Đầu việc chính |
+| :--- | :--- | :--- |
+| **1. Data & ML Core** | `backend/data/`, `backend/app/ml/collaborative.py`, `backend/notebooks/` | Mở rộng dữ liệu TMDB/MovieLens, huấn luyện PyTorch NeuMF trên Google Colab, tối ưu RMSE & NDCG@10. |
+| **2. Vietnamese NLP & RAG LLM** | `backend/app/ml/vietnamese_nlp.py`, `embeddings.py`, `chatbot.py` | Chạy PhoBERT Sentiment & Sentence-Transformers trên Colab, mở rộng từ điển phủ định/tâm trạng tiếng Việt, tinh chỉnh prompt Gemini RAG. |
+| **3. Backend & Evaluation** | `backend/app/routers/`, `database.py`, `evaluator.py`, `tests/` | Hoàn thiện API, viết test, chạy benchmark 6 mô hình xuất bảng số liệu & biểu đồ cho báo cáo. |
+| **4. Frontend UI & Báo cáo/Demo** | `frontend/src/`, `README.md` | Hoàn thiện giao diện Netflix-style, kiểm thử trải nghiệm người dùng, tổng hợp biểu đồ làm báo cáo & kịch bản demo thuyết trình. |
+
+### 4.4. Quy tắc vàng khi làm nhóm
+- **Tuyệt đối không commit file `.env`** (chứa API key) hay thư mục `.venv/`, `node_modules/` (đã được chặn sẵn trong `.gitignore`).
+- Trước khi tạo Pull Request, luôn chạy kiểm thử:
+  - Backend: `cd backend && .\.venv\Scripts\python.exe tests/verify_e2e.py`
+  - Frontend: `cd frontend && npm.cmd run build`
+
