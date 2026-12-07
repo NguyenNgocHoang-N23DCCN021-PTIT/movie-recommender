@@ -1,0 +1,242 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { X, Send, Sparkles, Bot, Settings, KeyRound, ShieldAlert } from 'lucide-react';
+import { api } from '../api/client';
+import PosterImage from './PosterImage';
+
+const QUICK_CHATS = [
+  'Tối nay trời mưa hơi buồn, gợi ý phim chữa lành nhẹ nhàng, không kinh dị nhé',
+  'Mình thích phim hack não kiểu Inception, có phim nào tương tự không?',
+  'Gợi ý phim Việt Nam hay về gia đình để xem cuối tuần',
+];
+
+export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) {
+  const [messages, setMessages] = useState([
+    {
+      role: 'assistant',
+      content:
+        'Xin chào! Mình là **CineMind Concierge** — trợ lý điện ảnh dùng kiến trúc **RAG + Hybrid ML + NLP Tiếng Việt**.\n\nHãy kể cho mình tâm trạng hôm nay hoặc thể loại bạn muốn xem (hoặc muốn tránh), mình sẽ tìm phim chuẩn gu nhất cho bạn!',
+      mode: 'ready',
+      movies: [],
+    },
+  ]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('cinemind_gemini_key') || '');
+  const bottomRef = useRef(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+
+  if (!isOpen) return null;
+
+  const saveKey = (val) => {
+    setGeminiKey(val);
+    localStorage.setItem('cinemind_gemini_key', val.trim());
+  };
+
+  const sendMessage = async (textToSend) => {
+    const text = (textToSend || input).trim();
+    if (!text || loading) return;
+
+    const userMsg = { role: 'user', content: text };
+    const nextHistory = messages
+      .filter((m) => m.mode !== 'ready')
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const res = await api.chat(userId, text, nextHistory, geminiKey || null);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: res.reply,
+          mode: res.mode,
+          llmNote: res.llm_note,
+          nlp: res.nlp_analysis,
+          filteredOut: res.filtered_out_by_negation,
+          movies: res.recommended_movies || [],
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: `Xin lỗi, kết nối tới máy chủ gặp sự cố: ${err.message}`,
+          mode: 'error',
+          movies: [],
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] bg-[#0e101a] border-l border-white/15 shadow-2xl flex flex-col">
+      {/* Header */}
+      <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#131624]">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-600 to-violet-600 flex items-center justify-center">
+            <Bot className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <div className="font-bold text-sm text-white flex items-center gap-1.5">
+              CineMind AI Chatbot
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold">
+                RAG
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {geminiKey ? 'Đang kết nối Gemini LLM' : 'Chế độ Local RAG (Có thể gắn Gemini Key)'}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setShowSettings((s) => !s)}
+            className={`p-2 rounded-lg transition ${
+              showSettings ? 'bg-violet-600 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Cấu hình Gemini API Key"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Optional Gemini Key Drawer */}
+      {showSettings && (
+        <div className="p-3.5 bg-violet-950/30 border-b border-violet-500/20 space-y-2">
+          <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+            <KeyRound className="w-3.5 h-3.5" />
+            Gắn Gemini API Key (Tùy chọn — miễn phí tại aistudio.google.com)
+          </div>
+          <input
+            type="password"
+            value={geminiKey}
+            onChange={(e) => saveKey(e.target.value)}
+            placeholder="Dán GEMINI_API_KEY tại đây (để trống sẽ dùng Local RAG)..."
+            className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white focus:outline-none focus:border-violet-400"
+          />
+        </div>
+      )}
+
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.map((msg, idx) => (
+          <div key={idx} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
+            <div
+              className={`max-w-[92%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
+                msg.role === 'user'
+                  ? 'bg-gradient-to-r from-rose-600 to-violet-600 text-white rounded-br-sm'
+                  : 'bg-[#171a29] border border-white/10 text-slate-200 rounded-bl-sm'
+              }`}
+            >
+              {msg.content}
+
+              {msg.nlp?.excluded_genres?.length > 0 && (
+                <div className="mt-2 pt-2 border-t border-white/10 text-[11px] text-rose-300 flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  NLP đã loại trừ: {msg.nlp.excluded_genres.join(', ')} ({msg.filteredOut} phim)
+                </div>
+              )}
+
+              {msg.mode && msg.mode !== 'ready' && msg.role === 'assistant' && (
+                <div className="mt-2 text-[10px] text-slate-500">
+                  Engine: {msg.mode} {msg.llmNote ? `(${msg.llmNote})` : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Grounded Clickable Movie Cards */}
+            {msg.movies?.length > 0 && (
+              <div className="mt-2.5 w-full space-y-2">
+                {msg.movies.map((m) => (
+                  <div
+                    key={m.id}
+                    onClick={() => onOpenMovie(m.id)}
+                    className="flex items-center gap-3 p-2 rounded-xl bg-[#141724] hover:bg-[#1c2033] border border-white/10 hover:border-rose-500/40 cursor-pointer transition"
+                  >
+                    <div className="w-11 h-16 rounded-lg overflow-hidden shrink-0">
+                      <PosterImage movie={m} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-xs text-white truncate">{m.title_vi}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {m.year} • {m.genres.slice(0, 2).join(', ')}
+                      </div>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="text-[10px] font-bold text-emerald-400">
+                          ✦ {m.match_percent}% khớp
+                        </span>
+                        <span className="text-[10px] text-amber-400">★ {m.vote_average}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+
+        {loading && (
+          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#171a29] border border-white/10 text-xs text-slate-300">
+            <Sparkles className="w-4 h-4 text-rose-400 animate-spin" />
+            Đang phân tích NLP tiếng Việt & truy xuất phim phù hợp...
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Quick Prompts */}
+      <div className="px-4 py-2 flex gap-1.5 overflow-x-auto border-t border-white/5 bg-[#10121d]">
+        {QUICK_CHATS.map((q) => (
+          <button
+            key={q}
+            onClick={() => sendMessage(q)}
+            className="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 max-w-[230px] truncate"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+
+      {/* Input */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          sendMessage();
+        }}
+        className="p-3.5 border-t border-white/10 bg-[#131624] flex gap-2"
+      >
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Hỏi CineMind AI bằng tiếng Việt..."
+          className="flex-1 px-4 py-2.5 rounded-xl bg-[#090a0f] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+        />
+        <button
+          type="submit"
+          disabled={loading || !input.trim()}
+          className="p-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white transition"
+        >
+          <Send className="w-4 h-4" />
+        </button>
+      </form>
+    </div>
+  );
+}

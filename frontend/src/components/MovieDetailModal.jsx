@@ -1,0 +1,287 @@
+import React, { useEffect, useState } from 'react';
+import { X, Star, Sparkles, Send, ThumbsUp, ThumbsDown, Minus, Clock, Globe, User, BrainCircuit } from 'lucide-react';
+import { api } from '../api/client';
+import PosterImage from './PosterImage';
+
+export default function MovieDetailModal({ movieId, recContext, userId, onClose, onSelectMovie, onInteractionSaved }) {
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedStar, setSelectedStar] = useState(0);
+  const [reviewText, setReviewText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [lastSentiment, setLastSentiment] = useState(null);
+
+  useEffect(() => {
+    if (!movieId) return;
+    setLoading(true);
+    setLastSentiment(null);
+    api
+      .getMovieDetail(movieId, userId)
+      .then((data) => {
+        setDetail(data);
+        setSelectedStar(data.user_rating || 0);
+      })
+      .finally(() => setLoading(false));
+  }, [movieId, userId]);
+
+  if (!movieId) return null;
+
+  const handleQuickRate = async (star) => {
+    setSelectedStar(star);
+    await api.rateMovie(userId, movieId, star);
+    onInteractionSaved();
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!reviewText.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await api.submitReview(userId, movieId, reviewText.trim(), selectedStar || null);
+      setLastSentiment(res.sentiment_analysis);
+      setReviewText('');
+      const refreshed = await api.getMovieDetail(movieId, userId);
+      setDetail(refreshed);
+      setSelectedStar(refreshed.user_rating || selectedStar);
+      onInteractionSaved();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const movie = detail?.movie;
+  const breakdown = recContext?.score_breakdown;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md">
+      <div className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#11131e] border border-white/15 shadow-2xl">
+        <button
+          onClick={onClose}
+          className="sticky top-4 float-right mr-4 z-30 p-2 rounded-full bg-black/70 hover:bg-rose-600 text-white border border-white/15 transition"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {loading || !movie ? (
+          <div className="p-16 text-center text-slate-400">Đang tải thông tin phim & vector tương đồng...</div>
+        ) : (
+          <div className="p-6 sm:p-8 space-y-8 clear-both">
+            {/* Header Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+              <div className="md:col-span-4">
+                <div className="aspect-[2/3] rounded-2xl overflow-hidden border border-white/15 shadow-xl">
+                  <PosterImage movie={movie} />
+                </div>
+              </div>
+
+              <div className="md:col-span-8 space-y-4">
+                <div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {movie.genres.map((g) => (
+                      <span
+                        key={g}
+                        className="text-xs px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-medium"
+                      >
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-white">{movie.title_vi}</h2>
+                  <p className="text-xs text-slate-400 mt-1">{movie.title_en}</p>
+                </div>
+
+                <div className="flex flex-wrap gap-4 text-xs sm:text-sm text-slate-300">
+                  <span className="inline-flex items-center gap-1 text-amber-400 font-bold">
+                    <Star className="w-4 h-4 fill-amber-400" /> {movie.vote_average}/10
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-4 h-4 text-slate-400" /> {movie.runtime} phút
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Globe className="w-4 h-4 text-slate-400" /> {movie.country} ({movie.year})
+                  </span>
+                </div>
+
+                <p className="text-sm text-slate-200 leading-relaxed">{movie.overview_vi}</p>
+
+                <div className="text-xs text-slate-400 space-y-1">
+                  <div>
+                    <strong className="text-slate-200">Đạo diễn:</strong> {movie.director}
+                  </div>
+                  <div>
+                    <strong className="text-slate-200">Diễn viên:</strong> {movie.cast.join(', ')}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {movie.moods.map((m) => (
+                      <span key={m} className="px-2 py-0.5 rounded bg-white/5 text-violet-300">
+                        #{m}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* XAI Breakdown if opened from AI Recs */}
+                {breakdown && (
+                  <div className="p-4 rounded-2xl bg-violet-500/10 border border-violet-500/25 space-y-2.5">
+                    <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+                      <BrainCircuit className="w-4 h-4" />
+                      Phân rã điểm Hybrid AI (Explainable AI)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      {Object.entries(breakdown).map(([k, v]) => (
+                        <div key={k} className="p-2 rounded-xl bg-black/30 border border-white/5">
+                          <div className="text-[10px] text-slate-400 uppercase">{k.replace(/_/g, ' ')}</div>
+                          <div className="text-sm font-extrabold text-white mt-0.5">{v}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Interactive Rating + Vietnamese Review Sentiment Box */}
+            <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-bold text-white flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    Chấm điểm & Bình luận Tiếng Việt (Cập nhật ML Real-time)
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Hệ thống phân tích sắc thái bình luận tiếng Việt để tự động tinh chỉnh gợi ý cho bạn.
+                  </p>
+                </div>
+
+                {/* Star Rating */}
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => handleQuickRate(s)}
+                      className="p-1 hover:scale-110 transition"
+                      title={`Chấm ${s} sao`}
+                    >
+                      <Star
+                        className={`w-6 h-6 ${
+                          s <= selectedStar ? 'text-amber-400 fill-amber-400' : 'text-slate-600'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                  {selectedStar > 0 && (
+                    <span className="ml-2 text-xs font-bold text-amber-300">{selectedStar}/5★</span>
+                  )}
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmitReview} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={reviewText}
+                  onChange={(e) => setReviewText(e.target.value)}
+                  placeholder="Viết cảm nhận tiếng Việt... VD: Phim quá xuất sắc, kịch bản hack não nhưng đoạn kết hơi buồn"
+                  className="flex-1 px-4 py-3 rounded-xl bg-[#090a0f] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                />
+                <button
+                  type="submit"
+                  disabled={submitting || !reviewText.trim()}
+                  className="px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 font-bold text-sm text-white inline-flex items-center justify-center gap-2 transition"
+                >
+                  <Send className="w-4 h-4" />
+                  {submitting ? 'Đang phân tích...' : 'Gửi & Phân tích'}
+                </button>
+              </form>
+
+              {lastSentiment && (
+                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs flex flex-wrap items-center gap-3">
+                  <span className="font-bold text-emerald-300">
+                    Kết quả Vietnamese Sentiment NLP: {lastSentiment.label_vi} ({Math.round(lastSentiment.confidence * 100)}%)
+                  </span>
+                  <span className="text-slate-300">
+                    Điểm cảm xúc: <strong>{lastSentiment.score}</strong> → Quy đổi:{' '}
+                    <strong>{lastSentiment.implied_rating}★</strong>
+                  </span>
+                  <span className="text-slate-400 ml-auto">Engine: {lastSentiment.engine}</span>
+                </div>
+              )}
+
+              {/* Community Reviews */}
+              {detail.reviews?.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span className="font-semibold text-slate-200">
+                      Bình luận cộng đồng ({detail.sentiment_summary.total})
+                    </span>
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400">Tích cực: {detail.sentiment_summary.positive}</span>
+                      <span className="text-slate-400">Trung lập: {detail.sentiment_summary.neutral}</span>
+                      <span className="text-rose-400">Tiêu cực: {detail.sentiment_summary.negative}</span>
+                    </div>
+                  </div>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {detail.reviews.map((rv) => (
+                      <div key={rv.id} className="p-3 rounded-xl bg-black/30 border border-white/5 text-xs space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-200 inline-flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-slate-400" />
+                            {rv.display_name}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              rv.sentiment_label === 'POS'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : rv.sentiment_label === 'NEG'
+                                ? 'bg-rose-500/15 text-rose-300'
+                                : 'bg-slate-500/15 text-slate-300'
+                            }`}
+                          >
+                            {rv.sentiment_label === 'POS' && <ThumbsUp className="w-3 h-3" />}
+                            {rv.sentiment_label === 'NEG' && <ThumbsDown className="w-3 h-3" />}
+                            {rv.sentiment_label === 'NEU' && <Minus className="w-3 h-3" />}
+                            {rv.sentiment_label_vi} ({Math.round((rv.confidence || 0.7) * 100)}%)
+                          </span>
+                        </div>
+                        <p className="text-slate-300">{rv.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Similar Movies */}
+            {detail.similar_movies?.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="font-bold text-white text-base">
+                  Phim tương đồng ngữ nghĩa (Vietnamese Semantic Vector)
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                  {detail.similar_movies.map((sm) => (
+                    <div
+                      key={sm.movie.id}
+                      onClick={() => onSelectMovie(sm.movie.id, null)}
+                      className="rounded-xl overflow-hidden bg-white/5 border border-white/10 hover:border-rose-500/50 cursor-pointer transition group"
+                    >
+                      <div className="aspect-[2/3] relative">
+                        <PosterImage movie={sm.movie} />
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-emerald-300">
+                          {sm.match_percent}%
+                        </span>
+                      </div>
+                      <div className="p-2">
+                        <div className="text-[11px] font-bold text-white line-clamp-2 group-hover:text-rose-400">
+                          {sm.movie.title_vi}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
