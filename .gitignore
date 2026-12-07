@@ -1,0 +1,28 @@
+# Python / Backend
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Environment & Secrets (KHÔNG push API key lên Git)
+.env
+backend/.env
+frontend/.env
+
+# Local SQLite database & trained artifacts (tự động tạo lại khi chạy app)
+backend/data/cinemind.db
+backend/data/external/
+backend/artifacts/*.pt
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

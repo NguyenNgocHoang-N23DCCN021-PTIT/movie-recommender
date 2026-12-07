@@ -1,0 +1,156 @@
+"""
+Mô-đun Biểu diễn Ngữ nghĩa Tiếng Việt & Vector Search (Semantic Embeddings):
+- Chế độ Transformer (USE_TRANSFORMERS=true): Dùng `intfloat/multilingual-e5-small` hoặc
+  `bkai-foundation-models/vietnamese-bi-encoder` / `BAAI/bge-m3` (+ FAISS nếu có).
+- Chế độ Nhanh (mặc định trên CPU): Kết hợp TF-IDF word + character n-gram tiếng Việt
+  và TruncatedSVD (Latent Semantic Analysis) tạo không gian vector ngữ nghĩa dày (Dense Semantic Space)
+  cho phép tìm kiếm ngữ nghĩa & độ tương đồng phim chính xác trong < 1ms.
+"""
+
+from __future__ import annotations
+from typing import Dict, List, Tuple
+import numpy as np
+from sklearn.decomposition import TruncatedSVD
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.preprocessing import normalize
+
+from app.config import settings
+from app.ml.vietnamese_nlp import normalize_vi, strip_accents
+
+
+class SemanticMovieIndex:
+    def __init__(self):
+        self.movie_ids: List[int] = []
+        self.id_to_idx: Dict[int, int] = {}
+        self.tfidf_word: TfidfVectorizer | None = None
+        self.tfidf_char: TfidfVectorizer | None = None
+        self.svd: TruncatedSVD | None = None
+
+        self.tfidf_matrix: np.ndarray | None = None  # Sparse/Dense TF-IDF cho Content-Based cổ điển
+        self.semantic_vectors: np.ndarray | None = None  # Dense normalized embeddings
+        self.transformer_model = None
+        self.engine_name: str = "Vietnamese TF-IDF + LSA Dense Embeddings"
+
+        if settings.USE_TRANSFORMERS:
+            self._try_load_transformer()
+
+    def _try_load_transformer(self):
+        try:
+            from sentence_transformers import SentenceTransformer
+            self.transformer_model = SentenceTransformer(settings.EMBEDDING_MODEL)
+            self.engine_name = f"Sentence-Transformer ({settings.EMBEDDING_MODEL})"
+            print(f"[SemanticIndex] Đã nạp Transformer: {settings.EMBEDDING_MODEL}")
+        except Exception as e:
+            print(f"[SemanticIndex] Dùng Vietnamese TF-IDF + LSA (không nạp Transformer: {e})")
+            self.transformer_model = None
+
+    @staticmethod
+    def _build_movie_document(m: dict) -> str:
+        """Tạo văn bản giàu ngữ nghĩa tiếng Việt cho mỗi bộ phim."""
+        genres_str = " ".join(m.get("genres", []))
+        moods_str = " ".join(m.get("moods", []))
+        cast_str = " ".join(m.get("cast", []))
+        # Lặp lại thể loại & tâm trạng để tăng trọng số ngữ nghĩa cốt lõi
+        doc = (
+            f"{m['title_vi']} {m['title_en']} "
+            f"{genres_str} {genres_str} "
+            f"{moods_str} {moods_str} "
+            f"đạo diễn {m.get('director', '')} "
+            f"diễn viên {cast_str} "
+            f"quốc gia {m.get('country', '')} "
+            f"{m.get('overview_vi', '')}"
+        )
+        # Bổ sung phiên bản không dấu để hỗ trợ người dùng gõ thiếu dấu tiếng Việt
+        norm = normalize_vi(doc)
+        return f"{norm} {strip_accents(norm)}"
+
+    def fit(self, movies: List[dict]):
+        self.movie_ids = [m["id"] for m in movies]
+        self.id_to_idx = {mid: i for i, mid in enumerate(self.movie_ids)}
+        docs = [self._build_movie_document(m) for m in movies]
+
+        # 1. TF-IDF cổ điển (dùng cả cho benchmark so sánh TF-IDF vs Semantic)
+        self.tfidf_word = TfidfVectorizer(ngram_range=(1, 2), max_features=6000, sublinear_tf=True)
+        X_word = self.tfidf_word.fit_transform(docs)
+
+        self.tfidf_char = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), max_features=6000, sublinear_tf=True)
+        X_char = self.tfidf_char.fit_transform(docs)
+
+        from scipy.sparse import hstack
+        X_combined = hstack([X_word * 1.2, X_char * 0.6]).tocsr()
+        self.tfidf_matrix = normalize(X_word, norm="l2").toarray()
+
+        # 2. Dense Semantic Vectors
+        if self.transformer_model is not None:
+            raw_docs = [
+                f"passage: {m['title_vi']}. Thể loại: {', '.join(m['genres'])}. "
+                f"Tâm trạng: {', '.join(m.get('moods', []))}. {m['overview_vi']}"
+                for m in movies
+            ]
+            emb = self.transformer_model.encode(raw_docs, normalize_embeddings=True, show_progress_bar=False)
+            self.semantic_vectors = np.asarray(emb, dtype=np.float32)
+        else:
+            n_comp = min(48, len(movies) - 1, X_combined.shape[1] - 1)
+            self.svd = TruncatedSVD(n_components=n_comp, random_state=42)
+            dense = self.svd.fit_transform(X_combined)
+            self.semantic_vectors = normalize(dense, norm="l2").astype(np.float32)
+
+    def encode_query(self, query_text: str) -> np.ndarray:
+        if self.transformer_model is not None:
+            vec = self.transformer_model.encode([f"query: {query_text}"], normalize_embeddings=True)[0]
+            return np.asarray(vec, dtype=np.float32)
+
+        norm = normalize_vi(query_text)
+        q_doc = f"{norm} {strip_accents(norm)}"
+        q_w = self.tfidf_word.transform([q_doc])
+        q_c = self.tfidf_char.transform([q_doc])
+        from scipy.sparse import hstack
+        q_comb = hstack([q_w * 1.2, q_c * 0.6])
+        dense = self.svd.transform(q_comb)
+        return normalize(dense, norm="l2")[0].astype(np.float32)
+
+    def search_by_text(self, query_text: str, top_k: int = 20) -> List[Tuple[int, float]]:
+        if self.semantic_vectors is None:
+            return []
+        q_vec = self.encode_query(query_text)
+        scores = self.semantic_vectors @ q_vec
+        top_idx = np.argsort(-scores)[:top_k]
+        return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
+
+    def get_similar_movies(self, movie_id: int, top_k: int = 6) -> List[Tuple[int, float]]:
+        if self.semantic_vectors is None or movie_id not in self.id_to_idx:
+            return []
+        idx = self.id_to_idx[movie_id]
+        vec = self.semantic_vectors[idx]
+        scores = self.semantic_vectors @ vec
+        scores[idx] = -1.0
+        top_idx = np.argsort(-scores)[:top_k]
+        return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
+
+    def content_scores_from_profile(
+        self, rated_items: List[Tuple[int, float]], use_tfidf: bool = False
+    ) -> Dict[int, float]:
+        """Tính điểm Content-Based cho toàn bộ phim dựa trên lịch sử chấm điểm + cảm xúc của user."""
+        mat = self.tfidf_matrix if use_tfidf else self.semantic_vectors
+        if mat is None or not rated_items:
+            return {}
+
+        profile = np.zeros(mat.shape[1], dtype=np.float32)
+        total_w = 0.0
+        for mid, rating in rated_items:
+            if mid not in self.id_to_idx:
+                continue
+            # Trọng số có dấu: rating > 3 kéo gần, rating < 3 đẩy xa
+            w = rating - 3.0
+            if abs(w) < 0.05:
+                w = 0.1
+            profile += w * mat[self.id_to_idx[mid]]
+            total_w += abs(w)
+
+        if total_w == 0 or np.linalg.norm(profile) == 0:
+            return {}
+
+        profile = profile / (np.linalg.norm(profile) + 1e-8)
+        sims = mat @ profile
+        # Chuyển cosine [-1, 1] về thang điểm dự đoán [1.0, 5.0]
+        return {self.movie_ids[i]: float(np.clip(3.2 + sims[i] * 1.9, 1.0, 5.0)) for i in range(len(self.movie_ids))}
