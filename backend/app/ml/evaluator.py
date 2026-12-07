@@ -74,7 +74,7 @@ def run_benchmark(
     svd.fit(train_ratings, all_movie_ids)
 
     ncf = NCFRecommender(emb_dim=16, hidden_dim=16, epochs=18)
-    ncf.fit(train_ratings, all_movie_ids, seed=seed)
+    ncf.fit(train_ratings, all_movie_ids, seed=seed, use_artifact=False)
 
     # Điểm trung bình phổ biến trên tập train
     pop_sum: Dict[int, float] = defaultdict(float)

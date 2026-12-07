@@ -14,7 +14,7 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
-from app.config import settings
+from app.config import ARTIFACTS_DIR, settings
 from app.ml.vietnamese_nlp import normalize_vi, strip_accents
 
 
@@ -27,7 +27,9 @@ class SemanticMovieIndex:
         self.svd: TruncatedSVD | None = None
 
         self.tfidf_matrix: np.ndarray | None = None  # Sparse/Dense TF-IDF cho Content-Based cổ điển
+        self.lsa_vectors: np.ndarray | None = None  # LSA dense fallback cho query encoding nếu thiếu Transformer
         self.semantic_vectors: np.ndarray | None = None  # Dense normalized embeddings
+        self.faiss_index = None
         self.transformer_model = None
         self.engine_name: str = "Vietnamese TF-IDF + LSA Dense Embeddings"
 
@@ -80,7 +82,34 @@ class SemanticMovieIndex:
         X_combined = hstack([X_word * 1.2, X_char * 0.6]).tocsr()
         self.tfidf_matrix = normalize(X_word, norm="l2").toarray()
 
-        # 2. Dense Semantic Vectors
+        # 2. Luôn tính sẵn LSA dense fallback để đảm bảo encode_query không bao giờ lỗi chiều
+        n_comp = min(48, len(movies) - 1, X_combined.shape[1] - 1)
+        self.svd = TruncatedSVD(n_components=n_comp, random_state=42)
+        dense_lsa = self.svd.fit_transform(X_combined)
+        self.lsa_vectors = normalize(dense_lsa, norm="l2").astype(np.float32)
+
+        # 3. Ưu tiên nạp Precomputed Embeddings + FAISS Index đã train từ Colab trong backend/artifacts/
+        emb_path = ARTIFACTS_DIR / "movie_embeddings.npy"
+        faiss_path = ARTIFACTS_DIR / "movie_faiss.index"
+        if emb_path.exists():
+            try:
+                loaded_emb = np.load(emb_path).astype(np.float32)
+                if loaded_emb.shape[0] == len(movies):
+                    self.semantic_vectors = normalize(loaded_emb, norm="l2").astype(np.float32)
+                    self.engine_name = f"Precomputed Embeddings (Loaded: {emb_path.name}, dim={loaded_emb.shape[1]})"
+                    if faiss_path.exists():
+                        try:
+                            import faiss
+                            self.faiss_index = faiss.read_index(str(faiss_path))
+                            self.engine_name += " + FAISS"
+                        except Exception:
+                            self.faiss_index = None
+                    print(f"[SemanticIndex] Đã nạp embeddings từ {emb_path} {loaded_emb.shape}")
+                    return
+            except Exception as e:
+                print(f"[SemanticIndex] Không nạp được {emb_path.name} ({e}) -> tính tự động.")
+
+        # 4. Nếu không có artifact sẵn -> dùng Transformer (nếu bật) hoặc LSA
         if self.transformer_model is not None:
             raw_docs = [
                 f"passage: {m['title_vi']}. Thể loại: {', '.join(m['genres'])}. "
@@ -90,16 +119,9 @@ class SemanticMovieIndex:
             emb = self.transformer_model.encode(raw_docs, normalize_embeddings=True, show_progress_bar=False)
             self.semantic_vectors = np.asarray(emb, dtype=np.float32)
         else:
-            n_comp = min(48, len(movies) - 1, X_combined.shape[1] - 1)
-            self.svd = TruncatedSVD(n_components=n_comp, random_state=42)
-            dense = self.svd.fit_transform(X_combined)
-            self.semantic_vectors = normalize(dense, norm="l2").astype(np.float32)
+            self.semantic_vectors = self.lsa_vectors
 
-    def encode_query(self, query_text: str) -> np.ndarray:
-        if self.transformer_model is not None:
-            vec = self.transformer_model.encode([f"query: {query_text}"], normalize_embeddings=True)[0]
-            return np.asarray(vec, dtype=np.float32)
-
+    def _encode_query_lsa(self, query_text: str) -> np.ndarray:
         norm = normalize_vi(query_text)
         q_doc = f"{norm} {strip_accents(norm)}"
         q_w = self.tfidf_word.transform([q_doc])
@@ -112,8 +134,24 @@ class SemanticMovieIndex:
     def search_by_text(self, query_text: str, top_k: int = 20) -> List[Tuple[int, float]]:
         if self.semantic_vectors is None:
             return []
-        q_vec = self.encode_query(query_text)
-        scores = self.semantic_vectors @ q_vec
+
+        # Nếu có Transformer cùng số chiều với semantic_vectors -> dùng FAISS/cosine trên Transformer
+        if self.transformer_model is not None:
+            q_vec = np.asarray(
+                self.transformer_model.encode([f"query: {query_text}"], normalize_embeddings=True)[0],
+                dtype=np.float32,
+            )
+            if q_vec.shape[0] == self.semantic_vectors.shape[1]:
+                if self.faiss_index is not None:
+                    scores, idxs = self.faiss_index.search(q_vec[None, :], min(top_k, len(self.movie_ids)))
+                    return [(self.movie_ids[int(i)], float(s)) for i, s in zip(idxs[0], scores[0]) if i >= 0]
+                scores = self.semantic_vectors @ q_vec
+                top_idx = np.argsort(-scores)[:top_k]
+                return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
+
+        # Fallback an toàn bằng LSA khi dùng artifact embeddings nhưng chưa cài SentenceTransformer local
+        q_lsa = self._encode_query_lsa(query_text)
+        scores = self.lsa_vectors @ q_lsa
         top_idx = np.argsort(-scores)[:top_k]
         return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
 

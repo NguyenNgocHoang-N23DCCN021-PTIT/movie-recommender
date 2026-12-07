@@ -6,9 +6,12 @@ Mô-đun Lọc Cộng Tác (Collaborative Filtering):
 """
 
 from __future__ import annotations
-from typing import Dict, List, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 from sklearn.decomposition import TruncatedSVD
+
+from app.config import ARTIFACTS_DIR
 
 
 class SVDRecommender:
@@ -82,8 +85,11 @@ class NCFRecommender:
         self.u2i: Dict[int, int] = {}
         self.m2i: Dict[int, int] = {}
         self.global_mean: float = 3.5
+        self.engine_name: str = "NumPy NeuMF (CPU)"
+        self._torch_model = None
+        self._torch_device = None
 
-        # Weights
+        # Weights (NumPy fallback)
         self.P_mf: np.ndarray | None = None
         self.Q_mf: np.ndarray | None = None
         self.P_mlp: np.ndarray | None = None
@@ -95,9 +101,81 @@ class NCFRecommender:
         self.W_out: np.ndarray | None = None
         self.b_out: float = 0.0
 
-    def fit(self, ratings: List[Tuple[int, int, float]], all_movie_ids: List[int], seed: int = 42):
+    def try_load_pytorch_artifact(self, artifact_path: Optional[Path] = None) -> bool:
+        """
+        Tự động nạp trọng số PyTorch NeuMF đã huấn luyện từ Google Colab / GPU
+        nếu có file `backend/artifacts/ncf_pytorch.pt` và máy đã cài PyTorch.
+        """
+        path = artifact_path or (ARTIFACTS_DIR / "ncf_pytorch.pt")
+        if not path.exists():
+            return False
+        try:
+            import torch
+            import torch.nn as nn
+
+            ckpt = torch.load(path, map_location="cpu", weights_only=False)
+            state_dict = ckpt["state_dict"]
+            u2i = ckpt["u2i"]
+            m2i = ckpt["m2i"]
+
+            # Tự suy luận kích thước kiến trúc từ state_dict đã lưu
+            num_users, mf_dim = state_dict["user_mf_emb.weight"].shape
+            num_items = state_dict["item_mf_emb.weight"].shape[0]
+            mlp_emb_dim = state_dict["user_mlp_emb.weight"].shape[1]
+            h1 = state_dict["mlp.0.weight"].shape[0]
+            h2 = state_dict["mlp.3.weight"].shape[0]
+
+            class _LoadedNeuralCF(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.user_mf_emb = nn.Embedding(num_users, mf_dim)
+                    self.item_mf_emb = nn.Embedding(num_items, mf_dim)
+                    self.user_mlp_emb = nn.Embedding(num_users, mlp_emb_dim)
+                    self.item_mlp_emb = nn.Embedding(num_items, mlp_emb_dim)
+                    self.mlp = nn.Sequential(
+                        nn.Linear(mlp_emb_dim * 2, h1),
+                        nn.ReLU(),
+                        nn.Dropout(0.2),
+                        nn.Linear(h1, h2),
+                        nn.ReLU(),
+                        nn.Dropout(0.2),
+                    )
+                    self.head = nn.Linear(mf_dim + h2, 1)
+
+                def forward(self, user_idx, item_idx):
+                    mf_vec = self.user_mf_emb(user_idx) * self.item_mf_emb(item_idx)
+                    mlp_in = torch.cat([self.user_mlp_emb(user_idx), self.item_mlp_emb(item_idx)], dim=-1)
+                    mlp_vec = self.mlp(mlp_in)
+                    out = self.head(torch.cat([mf_vec, mlp_vec], dim=-1)).squeeze(-1)
+                    return torch.sigmoid(out) * 4.0 + 1.0
+
+            model = _LoadedNeuralCF()
+            model.load_state_dict(state_dict)
+            model.eval()
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            model.to(device)
+
+            self._torch_model = model
+            self._torch_device = device
+            self.u2i = {int(k): int(v) for k, v in u2i.items()}
+            self.m2i = {int(k): int(v) for k, v in m2i.items()}
+            self.engine_name = f"PyTorch NeuMF (Loaded: {path.name} on {device})"
+            print(f"[NCF] Đã nạp mô hình PyTorch đã huấn luyện từ {path} ({device})")
+            return True
+        except Exception as e:
+            print(f"[NCF] Không nạp được {path.name} ({e}) -> dùng NumPy NeuMF fallback.")
+            self._torch_model = None
+            return False
+
+    def fit(self, ratings: List[Tuple[int, int, float]], all_movie_ids: List[int], seed: int = 42, use_artifact: bool = True):
         if not ratings:
             return
+        self.global_mean = float(np.mean([r[2] for r in ratings]))
+        if use_artifact and self.try_load_pytorch_artifact():
+            return
+
+        self._torch_model = None
+        self.engine_name = "NumPy NeuMF (On-the-fly CPU)"
         rng = np.random.default_rng(seed)
 
         user_ids = sorted({r[0] for r in ratings})
@@ -191,7 +269,15 @@ class NCFRecommender:
                 np.add.at(self.Q_mlp, bm, -self.lr * (dq_mlp + self.reg * q_mlp))
 
     def predict(self, user_id: int, movie_id: int) -> float:
-        if self.P_mf is None or user_id not in self.u2i or movie_id not in self.m2i:
+        if user_id not in self.u2i or movie_id not in self.m2i:
+            return self.global_mean
+        if self._torch_model is not None:
+            import torch
+            with torch.no_grad():
+                u_t = torch.tensor([self.u2i[user_id]], dtype=torch.long, device=self._torch_device)
+                m_t = torch.tensor([self.m2i[movie_id]], dtype=torch.long, device=self._torch_device)
+                return float(np.clip(self._torch_model(u_t, m_t).item(), 1.0, 5.0))
+        if self.P_mf is None:
             return self.global_mean
         ui = self.u2i[user_id]
         mi = self.m2i[movie_id]
@@ -203,7 +289,18 @@ class NCFRecommender:
         return float(np.clip(val, 1.0, 5.0))
 
     def predict_all(self, user_id: int) -> Dict[int, float]:
-        if self.P_mf is None or user_id not in self.u2i:
+        if user_id not in self.u2i:
+            return {}
+        if self._torch_model is not None:
+            import torch
+            mids = list(self.m2i.keys())
+            m_idxs = [self.m2i[m] for m in mids]
+            with torch.no_grad():
+                u_t = torch.full((len(mids),), self.u2i[user_id], dtype=torch.long, device=self._torch_device)
+                m_t = torch.tensor(m_idxs, dtype=torch.long, device=self._torch_device)
+                preds = np.clip(self._torch_model(u_t, m_t).cpu().numpy(), 1.0, 5.0)
+            return {mid: float(preds[i]) for i, mid in enumerate(mids)}
+        if self.P_mf is None:
             return {}
         ui = self.u2i[user_id]
         n_m = len(self.m2i)
