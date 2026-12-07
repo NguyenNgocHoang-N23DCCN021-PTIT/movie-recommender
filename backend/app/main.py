@@ -41,4 +41,5 @@ def health():
         "status": "healthy",
         "movies_loaded": len(app_state.engine.movies),
         "semantic_engine": app_state.engine.semantic.engine_name,
+        "ncf_engine": app_state.engine.ncf.engine_name,
     }

@@ -17,7 +17,7 @@ def get_benchmark(refresh: bool = False):
             if app_state.engine.nlp._phobert_loaded
             else "Vietnamese Hybrid Sentiment (Negation & Intensifier Aware)"
         ),
-        "collaborative": "Ensemble: Neural CF (NeuMF) + Mean-Centered SVD",
+        "collaborative": f"Ensemble: {app_state.engine.ncf.engine_name} + Mean-Centered SVD",
         "llm_chatbot": (
             f"Gemini ({settings.GEMINI_MODEL})"
             if settings.GEMINI_API_KEY
