@@ -367,59 +367,79 @@ class VietnameseNLP:
             except Exception:
                 pass
 
-        # Bộ phân tích cảm xúc tiếng Việt có xử lý phủ định & cường độ từ (chạy siêu nhanh)
+        # Bộ phân tích cảm xúc tiếng Việt có xử lý ranh giới từ (word boundary), phủ định & cường độ từ
         norm = normalize_vi(cleaned)
         matched_pos: List[str] = []
         matched_neg: List[str] = []
-        total_score = 0.0
+        used_spans: List[Tuple[int, int]] = []
+        pos_sum = 0.0
+        neg_sum = 0.0
         hits = 0
 
-        # Kiểm tra từ khóa tích cực với cửa sổ phủ định & từ nhấn mạnh phía trước
-        for phrase, weight in sorted(POS_LEXICON.items(), key=lambda x: -len(x[0])):
-            idx = norm.find(phrase)
-            if idx != -1:
-                prefix = norm[max(0, idx - 18) : idx].strip()
-                negated = any(prefix.endswith(nt.strip()) for nt in ["không", "chẳng", "chả", "chưa", "ko", "không hề"])
+        def _overlaps(start: int, end: int) -> bool:
+            return any(not (end <= s or start >= e) for s, e in used_spans)
+
+        # Gộp & sắp xếp theo độ dài cụm từ giảm dần để ưu tiên cụm dài (VD: 'không hay', 'rất hay', 'cuốn hút')
+        combined_lex = (
+            [(p, w, "POS") for p, w in POS_LEXICON.items()]
+            + [(p, w, "NEG") for p, w in NEG_LEXICON.items()]
+        )
+        combined_lex.sort(key=lambda x: -len(x[0]))
+
+        for phrase, weight, polarity in combined_lex:
+            pattern = re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)")
+            for m in pattern.finditer(norm):
+                start, end = m.span()
+                if _overlaps(start, end):
+                    continue
+                used_spans.append((start, end))
+
+                prefix = norm[max(0, start - 20) : start].strip()
+                negated = any(
+                    re.search(rf"(?<!\w){re.escape(nt)}$", prefix)
+                    for nt in ["không", "chẳng", "chả", "chưa", "ko", "không hề"]
+                )
                 mult = 1.0
-                for inten, iv in INTENSIFIERS.items():
-                    if prefix.endswith(inten):
+                for inten, iv in sorted(INTENSIFIERS.items(), key=lambda x: -len(x[0])):
+                    if re.search(rf"(?<!\w){re.escape(inten)}$", prefix):
                         mult = iv
                         break
-                if negated:
-                    total_score -= weight * 0.9 * mult
-                    matched_neg.append(f"không {phrase}")
+
+                if polarity == "POS":
+                    if negated:
+                        val = abs(weight) * 0.9 * mult
+                        neg_sum += val
+                        matched_neg.append(f"không {phrase}")
+                    else:
+                        val = abs(weight) * mult
+                        pos_sum += val
+                        matched_pos.append(phrase)
                 else:
-                    total_score += weight * mult
-                    matched_pos.append(phrase)
+                    if negated and not phrase.startswith("không "):
+                        val = abs(weight) * 0.65 * mult
+                        pos_sum += val
+                        matched_pos.append(f"không {phrase}")
+                    else:
+                        val = abs(weight) * mult
+                        neg_sum += val
+                        matched_neg.append(phrase)
                 hits += 1
 
-        # Kiểm tra từ khóa tiêu cực
-        for phrase, weight in sorted(NEG_LEXICON.items(), key=lambda x: -len(x[0])):
-            idx = norm.find(phrase)
-            if idx != -1:
-                prefix = norm[max(0, idx - 18) : idx].strip()
-                negated = any(prefix.endswith(nt.strip()) for nt in ["không", "chẳng", "chả", "ko", "không hề"])
-                mult = 1.0
-                for inten, iv in INTENSIFIERS.items():
-                    if prefix.endswith(inten):
-                        mult = iv
-                        break
-                if negated and not phrase.startswith("không "):
-                    total_score += abs(weight) * 0.65 * mult
-                    matched_pos.append(f"không {phrase}")
-                else:
-                    total_score += weight * mult
-                    matched_neg.append(phrase)
-                hits += 1
-
+        total_score = pos_sum - neg_sum
         # Chuẩn hóa score về [-1, 1] bằng hàm tanh
         import math
         norm_score = math.tanh(total_score / 1.4) if hits > 0 else 0.0
-        confidence = min(0.97, 0.52 + 0.14 * hits + abs(norm_score) * 0.25) if hits > 0 else 0.55
 
-        if norm_score >= 0.18:
+        # Hiệu chỉnh độ tin cậy: câu vừa khen vừa chê (mixed sentiment) có độ tin cậy thấp hơn câu thuần 1 chiều
+        if hits > 0:
+            dominance = abs(pos_sum - neg_sum) / max(1e-6, pos_sum + neg_sum)
+            confidence = min(0.96, 0.48 + 0.10 * min(hits, 3) + 0.28 * dominance)
+        else:
+            confidence = 0.52
+
+        if norm_score >= 0.20:
             label, label_vi = "POS", "Tích cực"
-        elif norm_score <= -0.18:
+        elif norm_score <= -0.20:
             label, label_vi = "NEG", "Tiêu cực"
         else:
             label, label_vi = "NEU", "Trung lập"
