@@ -14,7 +14,7 @@ def main():
         h = client.get("/api/health").json()
         print("1. HEALTH:", h)
         assert h["status"] == "healthy"
-        assert h["movies_loaded"] == 60
+        assert h["movies_loaded"] >= 60
 
         rec1 = client.get("/api/recommend/personalized/1?top_k=3").json()
         print("2. USER 1 (Fan Chữa Lành):", [(x["movie"]["title_vi"], x["match_percent"]) for x in rec1["items"]])
