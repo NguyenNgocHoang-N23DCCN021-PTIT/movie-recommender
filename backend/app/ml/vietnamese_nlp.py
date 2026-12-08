@@ -167,6 +167,11 @@ NEG_LEXICON: Dict[str, float] = {
 
 INTENSIFIERS = {"rất": 1.3, "quá": 1.35, "cực": 1.4, "cực kỳ": 1.45, "siêu": 1.4, "thật sự": 1.25, "vô cùng": 1.4, "hơi": 0.65, "khá": 0.85}
 
+# Aspect-Based Weighting cho review phim tiếng Việt:
+# Đánh giá cốt lõi (phim, kịch bản, nội dung, cốt truyện) có trọng số cao hơn khía cạnh phụ (nhân vật, hình ảnh, trang phục)
+CORE_ASPECTS = ["phim", "bộ phim", "kịch bản", "nội dung", "cốt truyện", "tổng thể", "mạch phim"]
+SECONDARY_ASPECTS = ["nhân vật", "diễn viên", "hình ảnh", "kỹ xảo", "màu phim", "nhạc phim", "trang phục", "bối cảnh", "góc quay"]
+
 
 @dataclass
 class ParsedQuery:
@@ -375,6 +380,7 @@ class VietnameseNLP:
         pos_sum = 0.0
         neg_sum = 0.0
         hits = 0
+        phrase_seen_count: Dict[str, int] = {}
 
         def _overlaps(start: int, end: int) -> bool:
             return any(not (end <= s or start >= e) for s, e in used_spans)
@@ -394,7 +400,7 @@ class VietnameseNLP:
                     continue
                 used_spans.append((start, end))
 
-                prefix = norm[max(0, start - 20) : start].strip()
+                prefix = norm[max(0, start - 24) : start].strip()
                 negated = any(
                     re.search(rf"(?<!\w){re.escape(nt)}$", prefix)
                     for nt in ["không", "chẳng", "chả", "chưa", "ko", "không hề"]
@@ -405,22 +411,36 @@ class VietnameseNLP:
                         mult = iv
                         break
 
+                # Aspect-Based Weighting: 'phim dở / kịch bản tệ' nặng hơn 'nhân vật đẹp / hình ảnh đẹp'
+                aspect_mult = 1.0
+                if any(re.search(rf"(?<!\w){re.escape(ca)}(?!\w)", prefix) for ca in CORE_ASPECTS):
+                    aspect_mult = 1.85
+                elif any(re.search(rf"(?<!\w){re.escape(sa)}(?!\w)", prefix) for sa in SECONDARY_ASPECTS):
+                    aspect_mult = 0.50
+
+                # Diminishing returns: lặp lại cùng 1 từ (VD: 'đẹp quá đẹp') giảm trọng số lần lặp
+                seen = phrase_seen_count.get(phrase, 0)
+                repeat_mult = 1.0 if seen == 0 else 0.35
+                phrase_seen_count[phrase] = seen + 1
+
+                eff_mult = mult * aspect_mult * repeat_mult
+
                 if polarity == "POS":
                     if negated:
-                        val = abs(weight) * 0.9 * mult
+                        val = abs(weight) * 0.9 * eff_mult
                         neg_sum += val
                         matched_neg.append(f"không {phrase}")
                     else:
-                        val = abs(weight) * mult
+                        val = abs(weight) * eff_mult
                         pos_sum += val
                         matched_pos.append(phrase)
                 else:
                     if negated and not phrase.startswith("không "):
-                        val = abs(weight) * 0.65 * mult
+                        val = abs(weight) * 0.65 * eff_mult
                         pos_sum += val
                         matched_pos.append(f"không {phrase}")
                     else:
-                        val = abs(weight) * mult
+                        val = abs(weight) * eff_mult
                         neg_sum += val
                         matched_neg.append(phrase)
                 hits += 1
