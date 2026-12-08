@@ -57,8 +57,8 @@ class HybridRecommenderEngine:
         """
         if n_interactions == 0:
             return {"cf": 0.0, "content": 0.0, "quality": 1.0, "stage": "Cold-Start (Người dùng mới)"}
-        cf_w = min(0.55, 0.12 + 0.036 * n_interactions)
-        quality_w = max(0.08, 0.28 - 0.018 * n_interactions)
+        cf_w = min(0.75, 0.18 + 0.024 * n_interactions)
+        quality_w = max(0.06, 0.24 - 0.012 * n_interactions)
         content_w = round(1.0 - cf_w - quality_w, 3)
         stage = (
             "Warming-Up (Đang học sở thích)"
@@ -129,7 +129,7 @@ class HybridRecommenderEngine:
             c_score = content_scores.get(mid, q_score)
             has_cf = mid in ncf_scores or mid in svd_scores
             if has_cf:
-                cf_score = 0.6 * ncf_scores.get(mid, q_score) + 0.4 * svd_scores.get(mid, q_score)
+                cf_score = 0.72 * svd_scores.get(mid, q_score) + 0.28 * ncf_scores.get(mid, q_score)
             else:
                 cf_score = c_score
 

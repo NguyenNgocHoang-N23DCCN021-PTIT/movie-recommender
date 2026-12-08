@@ -146,16 +146,18 @@ def run_benchmark(
 
     def hybrid_pred(u: int) -> Dict[int, float]:
         n_inter = len(train_by_user.get(u, []))
-        cf_w = min(0.55, 0.15 + 0.03 * n_inter)
-        sem_w = 1.0 - cf_w - 0.08
+        # Adaptive weighting: user ít tương tác -> ưu tiên Semantic; user nhiều tương tác -> tăng mạnh CF
+        cf_w = min(0.80, 0.25 + 0.022 * n_inter)
+        sem_w = max(0.14, 0.94 - cf_w)
+        pop_w = max(0.04, 1.0 - cf_w - sem_w)
         sc = sem_cache[u]
         nc = ncf_cache[u]
         sv = svd_cache[u]
         out = {}
         for mid in all_movie_ids:
-            cf_v = 0.6 * nc.get(mid, global_mean) + 0.4 * sv.get(mid, global_mean)
+            cf_v = 0.72 * sv.get(mid, global_mean) + 0.28 * nc.get(mid, global_mean)
             sem_v = sc.get(mid, pop_score[mid])
-            out[mid] = float(np.clip(cf_w * cf_v + sem_w * sem_v + 0.08 * pop_score[mid], 1.0, 5.0))
+            out[mid] = float(np.clip(cf_w * cf_v + sem_w * sem_v + pop_w * pop_score[mid], 1.0, 5.0))
         return out
 
     results = [
