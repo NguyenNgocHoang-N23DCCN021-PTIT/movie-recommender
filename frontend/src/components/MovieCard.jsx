@@ -45,6 +45,12 @@ export default function MovieCard({ item, onSelect }) {
             <span>{movie.year}</span>
             <span>•</span>
             <span>{movie.country}</span>
+            {movie.metascore != null && (
+              <>
+                <span>•</span>
+                <span className="text-emerald-400 font-bold">MC {movie.metascore}</span>
+              </>
+            )}
           </div>
         </div>
 

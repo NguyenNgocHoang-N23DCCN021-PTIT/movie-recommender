@@ -90,10 +90,32 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
                   <p className="text-xs text-slate-400 mt-1">{movie.title_en}</p>
                 </div>
 
-                <div className="flex flex-wrap gap-4 text-xs sm:text-sm text-slate-300">
+                <div className="flex flex-wrap gap-3 items-center text-xs sm:text-sm text-slate-300">
                   <span className="inline-flex items-center gap-1 text-amber-400 font-bold">
                     <Star className="w-4 h-4 fill-amber-400" /> {movie.vote_average}/10
                   </span>
+                  {movie.metascore != null && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-extrabold text-xs ${
+                        movie.metascore >= 70
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : movie.metascore >= 50
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                      }`}
+                      title="Điểm giới phê bình chuyên gia (Metacritic)"
+                    >
+                      Metascore {movie.metascore}
+                    </span>
+                  )}
+                  {movie.rotten_tomatoes != null && (
+                    <span
+                      className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 font-bold text-xs"
+                      title="Tỷ lệ đánh giá tích cực từ giới phê bình (Rotten Tomatoes)"
+                    >
+                      🍅 {movie.rotten_tomatoes}%
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-4 h-4 text-slate-400" /> {movie.runtime} phút
                   </span>
@@ -101,6 +123,12 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
                     <Globe className="w-4 h-4 text-slate-400" /> {movie.country} ({movie.year})
                   </span>
                 </div>
+
+                {movie.awards && (
+                  <div className="text-xs px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200">
+                    🏆 <strong>Giải thưởng:</strong> {movie.awards}
+                  </div>
+                )}
 
                 <p className="text-sm text-slate-200 leading-relaxed">{movie.overview_vi}</p>
 

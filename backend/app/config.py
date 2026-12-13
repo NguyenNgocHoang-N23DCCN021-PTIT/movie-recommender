@@ -22,6 +22,7 @@ class Settings:
     OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip()
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
     TMDB_API_KEY: str = os.getenv("TMDB_API_KEY", "").strip()
+    OMDB_API_KEY: str = os.getenv("OMDB_API_KEY", "").strip()
     USE_TRANSFORMERS: bool = os.getenv("USE_TRANSFORMERS", "false").lower() == "true"
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
     PHOBERT_SENTIMENT_MODEL: str = os.getenv(

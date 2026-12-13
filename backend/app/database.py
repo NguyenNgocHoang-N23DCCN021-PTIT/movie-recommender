@@ -50,7 +50,10 @@ def init_db(force_reseed: bool = False):
             backdrop_url TEXT NOT NULL,
             vote_average REAL DEFAULT 7.5,
             popularity REAL DEFAULT 80.0,
-            country TEXT DEFAULT 'Mỹ'
+            country TEXT DEFAULT 'Mỹ',
+            metascore INTEGER,
+            rotten_tomatoes INTEGER,
+            awards TEXT DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS ratings (
@@ -77,6 +80,16 @@ def init_db(force_reseed: bool = False):
         );
         """
     )
+    conn.commit()
+
+    # Migration an toàn cho CSDL cũ: thêm cột điểm chuyên gia nếu chưa có
+    existing_cols = {row[1] for row in cur.execute("PRAGMA table_info(movies)").fetchall()}
+    if "metascore" not in existing_cols:
+        cur.execute("ALTER TABLE movies ADD COLUMN metascore INTEGER")
+    if "rotten_tomatoes" not in existing_cols:
+        cur.execute("ALTER TABLE movies ADD COLUMN rotten_tomatoes INTEGER")
+    if "awards" not in existing_cols:
+        cur.execute("ALTER TABLE movies ADD COLUMN awards TEXT DEFAULT ''")
     conn.commit()
 
     count = cur.execute("SELECT COUNT(*) FROM movies").fetchone()[0]
@@ -178,6 +191,9 @@ def _row_to_movie(row: sqlite3.Row) -> dict:
         "vote_average": row["vote_average"],
         "popularity": row["popularity"],
         "country": row["country"],
+        "metascore": row["metascore"] if "metascore" in row.keys() else None,
+        "rotten_tomatoes": row["rotten_tomatoes"] if "rotten_tomatoes" in row.keys() else None,
+        "awards": (row["awards"] or "") if "awards" in row.keys() else "",
     }
 
 

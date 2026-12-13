@@ -43,10 +43,24 @@ class HybridRecommenderEngine:
         self.is_fitted = True
 
     def _popularity_score(self, movie: dict) -> float:
-        # Quy đổi vote_average & popularity về thang [1.0, 5.0]
+        """
+        Kết hợp điểm khán giả (TMDB vote_average + popularity) và điểm giới phê bình chuyên gia
+        (Metacritic Metascore & Rotten Tomatoes nếu có) về thang [1.0, 5.0].
+        """
         va = float(movie.get("vote_average", 7.5))
         pop = float(movie.get("popularity", 80.0))
-        return float(np.clip(2.0 + (va - 6.0) * 0.65 + (pop - 75.0) * 0.025, 1.0, 5.0))
+        crowd_score = float(np.clip(2.0 + (va - 6.0) * 0.65 + (pop - 75.0) * 0.025, 1.0, 5.0))
+
+        critic_vals = []
+        if movie.get("metascore") is not None:
+            critic_vals.append(float(movie["metascore"]) / 20.0)  # 0..100 -> 0..5
+        if movie.get("rotten_tomatoes") is not None:
+            critic_vals.append(float(movie["rotten_tomatoes"]) / 20.0)  # 0..100 -> 0..5
+
+        if critic_vals:
+            critic_score = float(np.mean(critic_vals))
+            return float(np.clip(0.55 * crowd_score + 0.45 * critic_score, 1.0, 5.0))
+        return crowd_score
 
     def _compute_adaptive_weights(self, n_interactions: int) -> Dict[str, float]:
         """
@@ -245,12 +259,23 @@ class HybridRecommenderEngine:
         if matched_sent_genres:
             reasons.append(f"Phân tích cảm xúc bình luận cho thấy bạn rất thích thể loại {matched_sent_genres[0]}")
 
-        # 4. Lý do Onboarding / Thể loại yêu thích
+        # 4. Lý do điểm giới phê bình chuyên gia (Metacritic / Rotten Tomatoes)
+        meta = movie.get("metascore")
+        rt = movie.get("rotten_tomatoes")
+        if (meta and meta >= 75) or (rt and rt >= 80):
+            parts = []
+            if meta:
+                parts.append(f"Metascore {meta}/100")
+            if rt:
+                parts.append(f"Rotten Tomatoes {rt}%")
+            reasons.append(f"Giới phê bình đánh giá cao: {' · '.join(parts)}")
+
+        # 5. Lý do Onboarding / Thể loại yêu thích
         matched_pref = m_genres & preferred_genre_set
         if matched_pref and not reasons:
             reasons.append(f"Khớp thể loại '{next(iter(matched_pref))}' bạn đã chọn lúc khởi tạo")
 
-        # 5. Fallback chất lượng
+        # 6. Fallback chất lượng
         if not reasons:
             reasons.append(
                 f"Phim nổi bật thể loại {', '.join(movie['genres'][:2])} ({movie['vote_average']}★)"
