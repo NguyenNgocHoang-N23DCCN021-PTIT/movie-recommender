@@ -16,18 +16,16 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class Settings:
-    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
-    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "").strip()
-    OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip()
-    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+    # Local LLM qua Ollama (bỏ hoàn toàn Gemini/Cloud API trả phí)
+    OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b").strip()
+
     TMDB_API_KEY: str = os.getenv("TMDB_API_KEY", "").strip()
     OMDB_API_KEY: str = os.getenv("OMDB_API_KEY", "").strip()
+
     USE_TRANSFORMERS: bool = os.getenv("USE_TRANSFORMERS", "false").lower() == "true"
-    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
-    PHOBERT_SENTIMENT_MODEL: str = os.getenv(
-        "PHOBERT_SENTIMENT_MODEL", "wonrax/phobert-base-vietnamese-sentiment"
-    )
+    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
+    PHOBERT_SENTIMENT_MODEL: str = os.getenv("PHOBERT_SENTIMENT_MODEL", "vinai/phobert-base-v2")
 
 
 settings = Settings()

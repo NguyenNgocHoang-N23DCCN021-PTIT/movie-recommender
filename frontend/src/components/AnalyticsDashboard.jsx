@@ -105,7 +105,7 @@ export default function AnalyticsDashboard() {
             Phòng Lab Đánh giá Học máy & NLP Tiếng Việt
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            So sánh định lượng 6 mô hình gợi ý trên cùng tập Hold-out 80/20 (RMSE, MAE, Precision@10, Recall@10, NDCG@10, Coverage).
+            So sánh định lượng {models.length || 8} mô hình gợi ý (từ cổ điển đến SOTA LightGCN &amp; EASE^R) trên cùng tập Hold-out 80/20 (RMSE, MAE, Precision@10, Recall@10, NDCG@10, Coverage).
           </p>
         </div>
         <button
@@ -143,7 +143,7 @@ export default function AnalyticsDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-rose-400" />
-            Bảng So sánh Hiệu năng 6 Mô hình (Top-{benchmark?.k || 10})
+            Bảng So sánh Hiệu năng {models.length || 8} Mô hình (Top-{benchmark?.k || 10})
           </h2>
           {benchmark?.dataset_summary && (
             <div className="text-xs text-slate-400 flex flex-wrap gap-3">
@@ -156,7 +156,7 @@ export default function AnalyticsDashboard() {
         </div>
 
         {loading ? (
-          <div className="py-12 text-center text-slate-400">Đang huấn luyện & đánh giá 6 mô hình...</div>
+          <div className="py-12 text-center text-slate-400">Đang huấn luyện & đánh giá 8 mô hình (LightGCN, EASE^R, SVD, NeuMF, Hybrid v4)...</div>
         ) : (
           <>
             <div className="overflow-x-auto">

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Send, Sparkles, Bot, Settings, KeyRound, ShieldAlert } from 'lucide-react';
+import { X, Send, Sparkles, Bot, Settings, Cpu, ShieldAlert, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import PosterImage from './PosterImage';
 
@@ -14,7 +14,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
     {
       role: 'assistant',
       content:
-        'Xin chào! Mình là **CineMind Concierge** — trợ lý điện ảnh dùng kiến trúc **RAG + Hybrid ML + NLP Tiếng Việt**.\n\nHãy kể cho mình tâm trạng hôm nay hoặc thể loại bạn muốn xem (hoặc muốn tránh), mình sẽ tìm phim chuẩn gu nhất cho bạn!',
+        'Xin chào! Mình là **CineMind Concierge** — trợ lý điện ảnh chạy **Ollama Local LLM (100% nội bộ trên máy)** kết hợp **RAG + Hybrid ML (EASE^R & LightGCN) + NLP Tiếng Việt**.\n\nHãy kể cho mình tâm trạng hôm nay hoặc thể loại bạn muốn xem (hoặc muốn tránh), mình sẽ tư vấn phim chuẩn gu nhất cho bạn!',
       mode: 'ready',
       movies: [],
     },
@@ -22,8 +22,28 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('cinemind_gemini_key') || '');
+  const [ollamaStatus, setOllamaStatus] = useState(null);
+  const [selectedModel, setSelectedModel] = useState(
+    () => localStorage.getItem('cinemind_ollama_model') || 'qwen2.5:3b'
+  );
   const bottomRef = useRef(null);
+
+  const refreshOllamaStatus = () => {
+    api
+      .getOllamaStatus()
+      .then((st) => {
+        setOllamaStatus(st);
+        const saved = localStorage.getItem('cinemind_ollama_model');
+        if (!saved && st?.default_model) {
+          setSelectedModel(st.default_model);
+        }
+      })
+      .catch(() => setOllamaStatus({ online: false, available_models: [], default_model: 'qwen2.5:3b' }));
+  };
+
+  useEffect(() => {
+    if (isOpen) refreshOllamaStatus();
+  }, [isOpen]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -31,9 +51,9 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
 
   if (!isOpen) return null;
 
-  const saveKey = (val) => {
-    setGeminiKey(val);
-    localStorage.setItem('cinemind_gemini_key', val.trim());
+  const chooseModel = (val) => {
+    setSelectedModel(val);
+    localStorage.setItem('cinemind_ollama_model', val);
   };
 
   const sendMessage = async (textToSend) => {
@@ -50,7 +70,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
     setLoading(true);
 
     try {
-      const res = await api.chat(userId, text, nextHistory, geminiKey || null);
+      const res = await api.chat(userId, text, nextHistory, selectedModel || null);
       setMessages((prev) => [
         ...prev,
         {
@@ -78,6 +98,11 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
     }
   };
 
+  const modelChoices =
+    ollamaStatus?.available_models?.length > 0
+      ? ollamaStatus.available_models
+      : [selectedModel || 'qwen2.5:3b'];
+
   return (
     <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] bg-[#0e101a] border-l border-white/15 shadow-2xl flex flex-col">
       {/* Header */}
@@ -89,12 +114,20 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
           <div>
             <div className="font-bold text-sm text-white flex items-center gap-1.5">
               CineMind AI Chatbot
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold">
-                RAG
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                  ollamaStatus?.online
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {ollamaStatus?.online ? 'Ollama Local' : 'Local RAG'}
               </span>
             </div>
             <div className="text-[11px] text-slate-400">
-              {geminiKey ? 'Đang kết nối Gemini LLM' : 'Chế độ Local RAG (Có thể gắn Gemini Key)'}
+              {ollamaStatus?.online
+                ? `Model tự chủ trên máy: ${selectedModel}`
+                : 'Ollama đang tắt — dùng Local RAG Grounded'}
             </div>
           </div>
         </div>
@@ -104,7 +137,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
             className={`p-2 rounded-lg transition ${
               showSettings ? 'bg-violet-600 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'
             }`}
-            title="Cấu hình Gemini API Key"
+            title="Chọn mô hình Ollama Local LLM"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -117,20 +150,42 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
         </div>
       </div>
 
-      {/* Optional Gemini Key Drawer */}
+      {/* Local Ollama Model Selector Drawer */}
       {showSettings && (
-        <div className="p-3.5 bg-violet-950/30 border-b border-violet-500/20 space-y-2">
-          <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
-            <KeyRound className="w-3.5 h-3.5" />
-            Gắn Gemini API Key (Tùy chọn — miễn phí tại aistudio.google.com)
+        <div className="p-3.5 bg-violet-950/30 border-b border-violet-500/20 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5" />
+              Mô hình Ollama Local LLM (Không cần API Key)
+            </div>
+            <button
+              type="button"
+              onClick={refreshOllamaStatus}
+              className="text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1"
+              title="Kiểm tra lại Ollama"
+            >
+              <RefreshCw className="w-3 h-3" /> Làm mới
+            </button>
           </div>
-          <input
-            type="password"
-            value={geminiKey}
-            onChange={(e) => saveKey(e.target.value)}
-            placeholder="Dán GEMINI_API_KEY tại đây (để trống sẽ dùng Local RAG)..."
-            className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white focus:outline-none focus:border-violet-400"
-          />
+          <select
+            value={selectedModel}
+            onChange={(e) => chooseModel(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-violet-400"
+          >
+            {modelChoices.map((m) => (
+              <option key={m} value={m} className="bg-[#11131e]">
+                {m}
+              </option>
+            ))}
+          </select>
+          <div className="text-[11px] text-slate-400">
+            Trạng thái:{' '}
+            <strong className={ollamaStatus?.online ? 'text-emerald-400' : 'text-amber-400'}>
+              {ollamaStatus?.online
+                ? `Online (${ollamaStatus.available_models?.length || 0} model sẵn sàng)`
+                : 'Offline (Chạy `ollama serve` để bật LLM nội bộ)'}
+            </strong>
+          </div>
         </div>
       )}
 
@@ -195,7 +250,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
         {loading && (
           <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#171a29] border border-white/10 text-xs text-slate-300">
             <Sparkles className="w-4 h-4 text-rose-400 animate-spin" />
-            Đang phân tích NLP tiếng Việt & truy xuất phim phù hợp...
+            Đang suy luận bằng Ollama Local ({selectedModel}) & RAG...
           </div>
         )}
         <div ref={bottomRef} />

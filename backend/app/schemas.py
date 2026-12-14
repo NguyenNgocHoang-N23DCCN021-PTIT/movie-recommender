@@ -64,7 +64,7 @@ class ChatRequest(BaseModel):
     user_id: int = 1
     message: str = Field(..., min_length=1, max_length=600)
     history: List[Dict[str, str]] = Field(default_factory=list)
-    gemini_api_key: Optional[str] = None
+    ollama_model: Optional[str] = None
 
 
 class SentimentTestRequest(BaseModel):
@@ -74,7 +74,7 @@ class SentimentTestRequest(BaseModel):
 class AIReviewRequest(BaseModel):
     user_id: int = 1
     perspective: str = Field(default="both")  # "both" | "critic" | "audience"
-    gemini_api_key: Optional[str] = None
+    ollama_model: Optional[str] = None
 
 
 class UserEventRequest(BaseModel):

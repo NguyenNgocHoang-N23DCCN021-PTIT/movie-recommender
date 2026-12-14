@@ -1,12 +1,14 @@
 """
-Kiểm thử toàn diện E2E CineMind AI v2.0:
+Kiểm thử toàn diện E2E CineMind AI v4.0 SOTA:
 - Health & 999 movies + Critic + Box Office Revenue
 - Top Charts Rankings (Trending, Box Office, Critics' Choice, Top Rated, Oscar Winners)
 - Auth (Register new user -> Cold-Start needs_onboarding -> Skip / Complete -> Login -> Logout)
 - Returning User Dynamic Constraints ('Không được đề xuất phim kinh dị cho tôi hôm nay') -> 0 violations & >= 10 movies
 - Dismiss Movie ('Không quan tâm') -> instant replacement
-- Vietnamese NLP Mood Search + Negation + Aspect-Based Sentiment
-- RAG Chatbot + 6-Model Benchmark
+- Vietnamese NLP Mood Search + Negation + Aspect-Based Sentiment + UIT-VSFC 5-Model Ensemble
+- Ollama Local LLM Live Check (/api/chat/ollama-status, /api/chat, /api/movies/{id}/ai-review)
+- Continual Learning v3.0 (Time-Decay, review_bounce, Thompson Sampling Bandit, MLOps)
+- 8-Model SOTA Benchmark (LightGCN, EASE^R, Adaptive Hybrid v4 winning #1 RMSE & #1 NDCG@10)
 """
 
 import sys
@@ -124,13 +126,33 @@ def main():
             assert sent_mixed["label"] == "NEG"
             print("7. ASPECT SENTIMENT:", sent_mixed["label_vi"], sent_mixed["score"], sent_mixed["implied_rating"])
 
-            # 8. RAG Chatbot
+            # 7b. Experiment 2: UIT-VSFC 5-Model Sentiment Benchmark
+            sb = client.get("/api/analytics/sentiment-benchmark").json()
+            assert sb["available"] is True
+            assert len(sb["models"]) == 5, f"Expected 5 UIT-VSFC models, got {len(sb['models'])}"
+            print(f"7b. UIT-VSFC SENTIMENT: {len(sb['models'])} models | Selected = {sb['selected_model']}")
+
+            # 8. Ollama Local LLM Live Check (Status + RAG Chatbot + Dual AI Movie Review)
+            ol_st = client.get("/api/chat/ollama-status").json()
+            print("8a. OLLAMA STATUS:", ol_st)
+            assert ol_st["online"] is True, f"Ollama Local is offline: {ol_st}"
+            assert any("qwen2.5:3b" in m for m in ol_st["available_models"])
+
             chat = client.post(
                 "/api/chat",
-                json={"user_id": 1, "message": "Gợi ý phim cảm động về gia đình, tránh kinh dị"},
+                json={"user_id": 1, "message": "Gợi ý phim cảm động về gia đình, tránh kinh dị", "ollama_model": "qwen2.5:3b"},
             ).json()
             assert len(chat["recommended_movies"]) >= 3
-            print("8. RAG CHATBOT:", chat["mode"], [m["title_vi"] for m in chat["recommended_movies"][:3]])
+            assert chat["mode"].startswith("ollama ("), f"Expected live Ollama mode, got {chat['mode']} ({chat.get('llm_note')})"
+            print("8b. LIVE OLLAMA CHATBOT:", chat["mode"], "| reply_len=", len(chat["reply"]), "| movies=", [m["title_vi"] for m in chat["recommended_movies"][:3]])
+
+            ai_rev = client.post(
+                "/api/movies/912/ai-review",
+                json={"user_id": 1, "perspective": "both", "ollama_model": "qwen2.5:3b"},
+            ).json()
+            assert ai_rev["critic_review"] is not None and ai_rev["audience_review"] is not None
+            assert ai_rev["mode"].startswith("ollama ("), f"Expected live Ollama AI Review, got {ai_rev['mode']} ({ai_rev.get('llm_note')})"
+            print("8c. LIVE OLLAMA DUAL REVIEW:", ai_rev["mode"], "| Critic:", ai_rev["critic_review"]["headline"][:55])
 
             # 9. Continual Learning v3.0 Checks (Time-Decay, review_bounce, Bandit Exploration, Context, MLOps)
             from app.ml.continual_learning import compute_time_decay_weight
@@ -170,16 +192,22 @@ def main():
             assert len(mv["versions"]) >= 1
             print("10. MLOPS VERSIONS:", mv["versions"][0]["version_tag"], mv["versions"][0]["status"])
 
-            # 11. Benchmark 6 models
+            # 11. Benchmark 8 SOTA models (LightGCN, EASE^R, Adaptive Hybrid v4)
             bm = client.get("/api/analytics/benchmark").json()
-            print("11. BENCHMARK:", bm["dataset_summary"])
+            assert len(bm["models"]) == 8, f"Expected 8 RecSys models, got {len(bm['models'])}"
+            hybrid_row = next(m for m in bm["models"] if m["type"] == "Proposed Hybrid")
+            best_ndcg = max(m["ndcg_at_k"] for m in bm["models"])
+            best_rmse = min(m["rmse"] for m in bm["models"])
+            assert hybrid_row["ndcg_at_k"] >= best_ndcg - 1e-4, f"Hybrid NDCG {hybrid_row['ndcg_at_k']} < best {best_ndcg}"
+            assert hybrid_row["rmse"] <= best_rmse + 1e-4, f"Hybrid RMSE {hybrid_row['rmse']} > best {best_rmse}"
+            print("11. BENCHMARK (8 MODELS):", bm["dataset_summary"])
             for m in bm["models"]:
                 print(
-                    f"   {m['model']:32s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
+                    f"   {m['model']:35s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
                     f"| R@10={m['recall_at_k']:.4f} | NDCG@10={m['ndcg_at_k']:.4f} | Cov={m['coverage']}%"
                 )
 
-        print("\nALL V3.0 CONTINUAL LEARNING & E2E CHECKS PASSED!")
+        print("\nALL V4.0 SOTA (OLLAMA LOCAL + LIGHTGCN + EASE^R + UIT-VSFC ENSEMBLE) E2E CHECKS PASSED!")
     finally:
         # Dọn dẹp tài khoản test để giữ CSDL sạch
         if created_uid is not None:
