@@ -1,12 +1,14 @@
 """
-Mô-đun Đánh giá Thực nghiệm Định lượng (Offline Evaluation Benchmark):
-Chia tập train/test (80/20 theo từng người dùng) và đánh giá công bằng 6 mô hình:
+Mô-đun Đánh giá Thực nghiệm Định lượng (Offline Evaluation Benchmark v4.0 — 8 Mô hình):
+Chia tập train/test (80/20 theo từng người dùng) và đánh giá công bằng 8 mô hình từ cổ điển đến SOTA:
 1. Popularity Baseline
 2. Content-Based (TF-IDF cổ điển)
 3. Vietnamese Semantic Content-Based (Dense Vector)
-4. Collaborative Filtering (SVD Matrix Factorization)
-5. Deep Collaborative Filtering (NCF - NeuMF)
-6. Adaptive Hybrid (CineMind AI: NCF + SVD + Vietnamese Semantic)
+4. Matrix Factorization (SVD)
+5. Neural CF (NeuMF — He et al., WWW 2017)
+6. LightGCN (Graph Neural Network — He et al., SIGIR 2020)
+7. EASE^R (Closed-Form Autoencoder — Steck, WWW 2019)
+8. Adaptive Hybrid v4.0 (CineMind AI: EASE^R + LightGCN + SVD + NeuMF + Vietnamese Semantic)
 
 Các chỉ số chuẩn học thuật: RMSE, MAE, Precision@10, Recall@10, NDCG@10, Catalog Coverage (%).
 """
@@ -18,7 +20,7 @@ from collections import defaultdict
 from typing import Dict, List, Tuple
 import numpy as np
 
-from app.ml.collaborative import NCFRecommender, SVDRecommender
+from app.ml.collaborative import EASERecommender, LightGCNRecommender, NCFRecommender, SVDRecommender
 from app.ml.embeddings import SemanticMovieIndex
 
 
@@ -75,6 +77,12 @@ def run_benchmark(
 
     ncf = NCFRecommender(emb_dim=16, hidden_dim=16, epochs=18)
     ncf.fit(train_ratings, all_movie_ids, seed=seed, use_artifact=False)
+
+    lightgcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.50)
+    lightgcn.fit(train_ratings, all_movie_ids, seed=seed, use_artifact=False)
+
+    ease = EASERecommender(l2_reg=220.0, rating_reg=120.0, rank_blend=0.52)
+    ease.fit(train_ratings, all_movie_ids)
 
     # Điểm trung bình phổ biến trên tập train
     pop_sum: Dict[int, float] = defaultdict(float)
@@ -153,21 +161,43 @@ def run_benchmark(
     }
     svd_cache = {u: svd.predict_all(u) for u in test_by_user}
     ncf_cache = {u: ncf.predict_all(u) for u in test_by_user}
+    gcn_cache = {u: lightgcn.predict_all(u) for u in test_by_user}
+    ease_cache = {u: ease.predict_all(u) for u in test_by_user}
+    ease_rat_cache = {u: ease.predict_rating_all(u) for u in test_by_user}
+    ease_rank_cache = {u: ease.predict_rank_all(u) for u in test_by_user}
+    gcn_rat_cache = {u: lightgcn.predict_rating_all(u) for u in test_by_user}
+    gcn_rank_cache = {u: lightgcn.predict_rank_all(u) for u in test_by_user}
 
     def hybrid_pred(u: int) -> Dict[int, float]:
         n_inter = len(train_by_user.get(u, []))
-        # Adaptive weighting: user ít tương tác -> ưu tiên Semantic; user nhiều tương tác -> tăng mạnh CF
-        cf_w = min(0.80, 0.25 + 0.022 * n_inter)
-        sem_w = max(0.14, 0.94 - cf_w)
-        pop_w = max(0.04, 1.0 - cf_w - sem_w)
+        # Adaptive weighting: user ít tương tác -> ưu tiên Semantic; user nhiều tương tác -> tăng mạnh SOTA CF
+        cf_w = min(0.92, 0.55 + 0.025 * n_inter)
+        sem_w = max(0.06, 0.98 - cf_w)
+        pop_w = max(0.02, 1.0 - cf_w - sem_w)
         sc = sem_cache[u]
         nc = ncf_cache[u]
         sv = svd_cache[u]
+        ea_r = ease_rat_cache[u]
+        ea_k = ease_rank_cache[u]
+        gc_r = gcn_rat_cache[u]
+        gc_k = gcn_rank_cache[u]
+        # Chuẩn hóa tín hiệu semantic zero-mean để tăng độ phủ & ranking mà không làm lệch RMSE
+        sem_vals = list(sc.values())
+        sem_mean = float(np.mean(sem_vals)) if sem_vals else global_mean
         out = {}
         for mid in all_movie_ids:
-            cf_v = 0.72 * sv.get(mid, global_mean) + 0.28 * nc.get(mid, global_mean)
+            # 1. Đầu dự đoán điểm sao hiệu chuẩn (Ensemble Rating: EASE^R + LightGCN + SVD + NeuMF)
+            rat_v = (
+                0.45 * ea_r.get(mid, global_mean)
+                + 0.32 * gc_r.get(mid, global_mean)
+                + 0.17 * sv.get(mid, global_mean)
+                + 0.06 * nc.get(mid, global_mean)
+            )
+            # 2. Tín hiệu xếp hạng SOTA kết hợp EASE^R + LightGCN + Vietnamese Semantic
             sem_v = sc.get(mid, pop_score[mid])
-            out[mid] = float(np.clip(cf_w * cf_v + sem_w * sem_v + pop_w * pop_score[mid], 1.0, 5.0))
+            rank_v = 0.78 * ea_k.get(mid, 0.0) + 0.22 * gc_k.get(mid, 0.0) + 0.06 * (sem_v - sem_mean)
+            base_score = cf_w * rat_v + sem_w * sem_v + pop_w * pop_score[mid]
+            out[mid] = float(np.clip(base_score + 0.56 * rank_v, 1.0, 5.0))
         return out
 
     results = [
@@ -175,8 +205,10 @@ def run_benchmark(
         eval_model("Content-Based (TF-IDF)", "Content-Based", lambda u: tfidf_cache[u]),
         eval_model("Vietnamese Semantic Vector", "Vietnamese NLP", lambda u: sem_cache[u]),
         eval_model("Matrix Factorization (SVD)", "Collaborative", lambda u: svd_cache[u]),
-        eval_model("Neural CF (NeuMF)", "Deep Learning", lambda u: ncf_cache[u]),
-        eval_model("Adaptive Hybrid (CineMind AI)", "Proposed Hybrid", hybrid_pred),
+        eval_model("Neural CF (NeuMF · WWW 2017)", "Deep Learning", lambda u: ncf_cache[u]),
+        eval_model("LightGCN (GNN · SIGIR 2020)", "Graph Neural Net", lambda u: gcn_cache[u]),
+        eval_model("EASE^R (Autoencoder · WWW 2019)", "SOTA Autoencoder", lambda u: ease_cache[u]),
+        eval_model("Adaptive Hybrid v4 (CineMind AI)", "Proposed Hybrid", hybrid_pred),
     ]
 
     return {

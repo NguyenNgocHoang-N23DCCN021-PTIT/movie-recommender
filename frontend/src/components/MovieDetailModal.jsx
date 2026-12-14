@@ -108,8 +108,8 @@ export default function MovieDetailModal({
     didViewReviewRef.current = true;
     api.trackEvent(userId, movieId, 'ai_review_viewed', (Date.now() - openedAtRef.current) / 1000).catch(() => {});
     try {
-      const savedGeminiKey = localStorage.getItem('cinemind_gemini_key') || null;
-      const res = await api.getMovieAIReview(movieId, userId, targetPerspective, savedGeminiKey);
+      const savedOllamaModel = localStorage.getItem('cinemind_ollama_model') || null;
+      const res = await api.getMovieAIReview(movieId, userId, targetPerspective, savedOllamaModel);
       setAiReview(res);
     } catch (err) {
       setAiReviewError(err.message || 'Không tạo được bài AI review lúc này.');

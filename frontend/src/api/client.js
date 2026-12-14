@@ -108,13 +108,13 @@ export const api = {
   },
   getGenres: () => request('/movies/genres'),
   getMovieDetail: (movieId, userId) => request(`/movies/${movieId}?user_id=${userId}`),
-  getMovieAIReview: (movieId, userId, perspective = 'both', geminiApiKey = null) =>
+  getMovieAIReview: (movieId, userId, perspective = 'both', ollamaModel = null) =>
     request(`/movies/${movieId}/ai-review`, {
       method: 'POST',
       body: JSON.stringify({
         user_id: userId,
         perspective,
-        gemini_api_key: geminiApiKey || undefined,
+        ollama_model: ollamaModel || undefined,
       }),
     }),
 
@@ -141,15 +141,16 @@ export const api = {
       body: JSON.stringify({ user_id: userId, movie_id: movieId, content, rating }),
     }),
 
-  // Chatbot & Lab / MLOps
-  chat: (userId, message, history = [], geminiApiKey = null) =>
+  // Chatbot (Ollama Local LLM) & Lab / MLOps
+  getOllamaStatus: () => request('/chat/ollama-status'),
+  chat: (userId, message, history = [], ollamaModel = null) =>
     request('/chat', {
       method: 'POST',
       body: JSON.stringify({
         user_id: userId,
         message,
         history,
-        gemini_api_key: geminiApiKey || undefined,
+        ollama_model: ollamaModel || undefined,
       }),
     }),
   getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),

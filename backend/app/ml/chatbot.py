@@ -1,14 +1,12 @@
 """
-RAG LLM Chatbot Tư vấn Phim Tiếng Việt (CineMind Concierge):
-Pipeline RAG chuẩn:
+RAG Local LLM Chatbot Tư vấn Phim Tiếng Việt (CineMind Concierge v4.0):
+Pipeline RAG chuẩn kết hợp Mô hình Ngôn ngữ Mở chạy nội bộ (Ollama Local LLM):
   1. Vietnamese NLP Query Understanding (phân tích tâm trạng, thể loại, phủ định, phim tham chiếu)
-  2. Personalized Hybrid Retrieval (truy xuất top-5 phim từ Hybrid Engine phù hợp cả câu hỏi lẫn gu user)
+  2. Personalized Hybrid Retrieval (truy xuất top-5 phim từ Hybrid Engine: LightGCN + EASE^R + SVD + NeuMF + BGE-M3)
   3. Grounded Context Construction (xây ngữ cảnh chính xác để tránh LLM bịa phim không có trong CSDL)
-  4. LLM Generation:
-     - Tự động gọi Google Gemini API (nếu có GEMINI_API_KEY)
-     - Hoặc gọi OpenAI-compatible API / Local Ollama (nếu có OPENAI_API_KEY)
-     - Nếu chưa cấu hình API key: trả lời bằng bộ sinh câu trả lời tiếng Việt thông minh dựa trên RAG context
-       (vẫn có thẻ phim, lý do XAI, và tôn trọng điều kiện phủ định!)
+  4. Local LLM Generation (100% tự chủ, không phụ thuộc Gemini/OpenAI trả phí):
+     - Tự động gọi Ollama Local LLM chạy trên máy (mặc định qwen2.5:3b, hỗ trợ chuyển sang qwen3.5:4b, llama3.2...)
+     - Nếu Ollama đang tắt: tự động fallback sang Local Grounded RAG (vẫn có thẻ phim, XAI, và tôn trọng phủ định!)
 """
 
 from __future__ import annotations
@@ -25,6 +23,29 @@ class MovieRAGChatbot:
     def __init__(self, engine: HybridRecommenderEngine):
         self.engine = engine
 
+    async def check_ollama_status(self) -> dict:
+        """Kiểm tra Ollama Local server có đang chạy không và liệt kê các model đã tải trên máy."""
+        base_url = settings.OLLAMA_BASE_URL.rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=2.5) as client:
+                r = await client.get(f"{base_url}/api/tags")
+                r.raise_for_status()
+                models = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+                return {
+                    "online": True,
+                    "base_url": base_url,
+                    "default_model": settings.OLLAMA_MODEL,
+                    "available_models": models,
+                }
+        except Exception as e:
+            return {
+                "online": False,
+                "base_url": base_url,
+                "default_model": settings.OLLAMA_MODEL,
+                "available_models": [],
+                "error": str(e)[:120],
+            }
+
     async def reply(
         self,
         message: str,
@@ -32,7 +53,7 @@ class MovieRAGChatbot:
         user_name: str,
         user_ratings: List[Tuple[int, float]],
         history: List[Dict[str, str]],
-        override_gemini_key: Optional[str] = None,
+        override_ollama_model: Optional[str] = None,
     ) -> dict:
         # Bước 1 & 2: Vietnamese NLP + Hybrid Retrieval
         search_res = self.engine.mood_semantic_search(
@@ -77,29 +98,27 @@ class MovieRAGChatbot:
             f"Câu hỏi của người dùng: \"{message}\""
         )
 
-        # Bước 4: Gọi LLM (Gemini -> OpenAI -> Local RAG Fallback)
-        gemini_key = (override_gemini_key or settings.GEMINI_API_KEY).strip()
-        openai_key = settings.OPENAI_API_KEY.strip()
+        # Bước 4: Gọi Ollama Local LLM (100% chạy trên máy) -> Fallback Local Grounded RAG nếu Ollama đang tắt
+        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
 
         reply_text = None
         llm_mode = "local_rag"
         llm_error = None
 
-        if gemini_key:
-            try:
-                reply_text = await self._call_gemini(gemini_key, system_prompt, user_prompt, history)
-                llm_mode = f"gemini ({settings.GEMINI_MODEL})"
-            except Exception as e:
-                llm_error = f"Gemini API lỗi: {str(e)[:120]}"
+        try:
+            reply_text = await self._call_ollama(
+                model=target_model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                history=history,
+                json_mode=False,
+            )
+            if reply_text:
+                llm_mode = f"ollama ({target_model})"
+        except Exception as e:
+            llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng, đang dùng Local RAG: {str(e)[:110]}"
 
-        if reply_text is None and openai_key:
-            try:
-                reply_text = await self._call_openai(openai_key, system_prompt, user_prompt, history)
-                llm_mode = f"openai ({settings.OPENAI_MODEL})"
-            except Exception as e:
-                llm_error = f"OpenAI API lỗi: {str(e)[:120]}"
-
-        if reply_text is None:
+        if not reply_text:
             reply_text = self._generate_local_rag_reply(
                 user_name=user_name,
                 nlp_info=nlp_info,
@@ -129,45 +148,42 @@ class MovieRAGChatbot:
             ],
         }
 
-    async def _call_gemini(
-        self, api_key: str, system_prompt: str, user_prompt: str, history: List[Dict[str, str]]
+    async def _call_ollama(
+        self,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        history: List[Dict[str, str]],
+        json_mode: bool = False,
     ) -> str:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}:generateContent?key={api_key}"
-        )
-        contents = []
-        for turn in history[-4:]:
-            role = "user" if turn.get("role") == "user" else "model"
-            contents.append({"role": role, "parts": [{"text": turn.get("content", "")}]})
-        contents.append({"role": "user", "parts": [{"text": user_prompt}]})
-
-        payload = {
-            "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": contents,
-            "generationConfig": {"temperature": 0.7, "maxOutputTokens": 600},
-        }
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            r = await client.post(url, json=payload)
-            r.raise_for_status()
-            data = r.json()
-            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-
-    async def _call_openai(
-        self, api_key: str, system_prompt: str, user_prompt: str, history: List[Dict[str, str]]
-    ) -> str:
-        url = f"{settings.OPENAI_BASE_URL.rstrip('/')}/chat/completions"
+        url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
         messages = [{"role": "system", "content": system_prompt}]
         for turn in history[-4:]:
-            messages.append({"role": turn.get("role", "user"), "content": turn.get("content", "")})
+            role = "user" if turn.get("role") == "user" else "assistant"
+            messages.append({"role": role, "content": turn.get("content", "")})
         messages.append({"role": "user", "content": user_prompt})
 
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        payload = {"model": settings.OPENAI_MODEL, "messages": messages, "temperature": 0.7, "max_tokens": 600}
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            r = await client.post(url, headers=headers, json=payload)
+        payload: dict = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": {
+                "temperature": 0.45 if json_mode else 0.65,
+                "num_predict": 900 if json_mode else 550,
+            },
+        }
+        if json_mode:
+            payload["format"] = "json"
+        if "qwen3" in model.lower() or "deepseek-r1" in model.lower():
+            payload["think"] = False
+
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            r = await client.post(url, json=payload)
             r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"].strip()
+            raw = r.json().get("message", {}).get("content", "")
+            # Loại bỏ thẻ <think>...</think> nếu model reasoning có sinh ra
+            cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+            return cleaned
 
     @staticmethod
     def _generate_local_rag_reply(
@@ -223,13 +239,13 @@ class MovieRAGChatbot:
         ml_stats: dict,
         community_reviews: List[dict],
         user_predicted_score: Optional[float] = None,
-        override_gemini_key: Optional[str] = None,
+        override_ollama_model: Optional[str] = None,
     ) -> dict:
         """
         Sinh bài AI Review phim không spoil theo 2 góc nhìn tách biệt:
         1. Góc nhìn Chuyên gia phê bình điện ảnh (nghệ thuật, đạo diễn, kịch bản, Metascore, Rotten Tomatoes, Oscar)
         2. Góc nhìn Người xem / User thực tế (trải nghiệm giải trí, cảm xúc, nhịp phim, ai nên xem, điểm khán giả)
-        Hỗ trợ Gemini / OpenAI LLM (trả JSON chuẩn) + fallback thông minh grounded 100% vào dữ liệu thật.
+        Sử dụng Ollama Local LLM (JSON mode) + fallback thông minh grounded 100% vào dữ liệu thật.
         """
         rev_str = format_revenue_short(movie.get("revenue") or 0) or "Chưa công bố"
         meta = movie.get("metascore")
@@ -287,29 +303,26 @@ class MovieRAGChatbot:
 
         user_prompt = f"Hãy viết bài AI review phim theo 2 góc nhìn (Chuyên gia & Người xem) dựa trên dữ liệu thực tế sau:\n\n{movie_facts}"
 
-        gemini_key = (override_gemini_key or settings.GEMINI_API_KEY).strip()
-        openai_key = settings.OPENAI_API_KEY.strip()
+        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
         parsed_json = None
         mode = "local_ai_grounded"
         llm_note = None
 
-        if gemini_key:
-            try:
-                raw = await self._call_gemini(gemini_key, system_prompt, user_prompt, [])
-                parsed_json = self._extract_json_block(raw)
-                if parsed_json:
-                    mode = f"gemini ({settings.GEMINI_MODEL})"
-            except Exception as e:
-                llm_note = f"Gemini fallback sang Local AI: {str(e)[:90]}"
-
-        if parsed_json is None and openai_key:
-            try:
-                raw = await self._call_openai(openai_key, system_prompt, user_prompt, [])
-                parsed_json = self._extract_json_block(raw)
-                if parsed_json:
-                    mode = f"openai ({settings.OPENAI_MODEL})"
-            except Exception as e:
-                llm_note = f"OpenAI fallback sang Local AI: {str(e)[:90]}"
+        try:
+            raw = await self._call_ollama(
+                model=target_model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                history=[],
+                json_mode=True,
+            )
+            parsed_json = self._extract_json_block(raw)
+            if parsed_json:
+                mode = f"ollama ({target_model})"
+            else:
+                llm_note = f"Ollama ({target_model}) trả JSON chưa đúng khuôn, fallback sang Local AI Grounded."
+        except Exception as e:
+            llm_note = f"Ollama Local ({target_model}) fallback sang Local AI: {str(e)[:90]}"
 
         if parsed_json is None:
             parsed_json = self._build_local_dual_review(

@@ -1,5 +1,5 @@
 """
-Huấn luyện & Đánh giá Mô hình Học máy Phân loại Cảm xúc Tiếng Việt riêng cho CineMind AI
+Huấn luyện & Đánh giá Mô hình Học máy Phân loại Cảm xúc Tiếng Việt v4.0 cho CineMind AI
 trên bộ dữ liệu chuẩn học thuật UIT-VSFC (`another-symato/VMTEB-vietnamese_students_feedback_sentiment`).
 
 Nhãn gốc (KHÔNG quy đổi):
@@ -7,12 +7,14 @@ Nhãn gốc (KHÔNG quy đổi):
   1 -> NEU (Trung lập)
   2 -> POS (Tích cực)
 
-So sánh 3 mô hình Học có giám sát trên cùng đặc trưng Vietnamese Dual TF-IDF (word + char_wb n-grams):
+So sánh 5 mô hình Học có giám sát trên cùng đặc trưng Vietnamese Dual TF-IDF (word 1-3 gram + char_wb 2-5 gram):
   1. Multinomial Naive Bayes (Baseline)
-  2. Linear SVM (LinearSVC + CalibratedClassifierCV)
-  3. Logistic Regression (L2 + tuned C)
+  2. SGD Classifier (Modified Huber · Calibrated)
+  3. Logistic Regression (Tuned L2)
+  4. Linear SVM (Calibrated)
+  5. Soft-Voting Ensemble (Linear SVM + Logistic Regression + SGD)
 
-Chọn mô hình có Accuracy / Weighted-F1 tốt nhất trên tập Validation, đánh giá cuối cùng trên tập Test chính thức,
+Chọn mô hình có Validation Weighted-F1 tốt nhất (không rò rỉ tập Test), đánh giá cuối cùng trên tập Test chính thức,
 lưu pipeline vào `backend/artifacts/vi_sentiment_ml.joblib` và báo cáo JSON vào `backend/artifacts/vi_sentiment_metrics.json`.
 
 Chạy:
@@ -30,8 +32,9 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import VotingClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LogisticRegression, SGDClassifier
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -83,25 +86,25 @@ def download_uit_vsfc() -> Dict[str, pd.DataFrame]:
 
 
 def build_vietnamese_vectorizer() -> FeatureUnion:
-    """Đặc trưng kép TF-IDF cho tiếng Việt: từ ghép (1-2 gram) + cụm ký tự (3-5 char_wb) chống lỗi chính tả."""
+    """Đặc trưng kép TF-IDF cho tiếng Việt: cụm từ (1-3 gram) + cụm ký tự (2-5 char_wb) chống lỗi chính tả."""
     return FeatureUnion([
         (
             "word_tfidf",
             TfidfVectorizer(
-                ngram_range=(1, 2),
-                max_features=20000,
+                ngram_range=(1, 3),
+                max_features=45000,
                 sublinear_tf=True,
-                min_df=2,
+                min_df=1,
             ),
         ),
         (
             "char_tfidf",
             TfidfVectorizer(
                 analyzer="char_wb",
-                ngram_range=(3, 5),
-                max_features=25000,
+                ngram_range=(2, 5),
+                max_features=45000,
                 sublinear_tf=True,
-                min_df=3,
+                min_df=2,
             ),
         ),
     ])
@@ -158,24 +161,54 @@ def train_and_benchmark_sentiment() -> dict:
     X_val, y_val = splits["validation"]["clean_text"].values, splits["validation"]["label"].values
     X_test, y_test = splits["test"]["clean_text"].values, splits["test"]["label"].values
 
+    # Trọng số lớp tinh chỉnh nhẹ cho lớp NEU (hiếm 4%) để vừa tối đa Accuracy/Weighted-F1 vừa giữ Macro-F1 cao
+    mild_cw = {0: 1.0, 1: 1.4, 2: 1.0}
+    svm_clf = CalibratedClassifierCV(
+        LinearSVC(C=0.55, class_weight=mild_cw, random_state=42),
+        cv=5,
+    )
+    lr_clf = LogisticRegression(C=4.5, max_iter=1200, class_weight=mild_cw, random_state=42)
+    sgd_clf = CalibratedClassifierCV(
+        SGDClassifier(loss="modified_huber", alpha=8e-5, class_weight=mild_cw, max_iter=1000, random_state=42),
+        cv=5,
+    )
+    ensemble_clf = VotingClassifier(
+        estimators=[
+            ("svm_std", CalibratedClassifierCV(LinearSVC(C=0.5, random_state=42), cv=5)),
+            ("svm_cw", CalibratedClassifierCV(LinearSVC(C=0.55, class_weight=mild_cw, random_state=42), cv=5)),
+            ("lr", LogisticRegression(C=5.0, max_iter=1200, class_weight=mild_cw, random_state=42)),
+            (
+                "sgd",
+                CalibratedClassifierCV(
+                    SGDClassifier(loss="modified_huber", alpha=8e-5, class_weight=mild_cw, max_iter=1000, random_state=42),
+                    cv=5,
+                ),
+            ),
+        ],
+        voting="soft",
+        weights=[3.0, 2.5, 2.5, 1.5],
+    )
+
     candidates = [
         (
-            "Multinomial Naive Bayes",
+            "Multinomial Naive Bayes (Baseline)",
             Pipeline([("vec", build_vietnamese_vectorizer()), ("clf", MultinomialNB(alpha=0.25))]),
         ),
         (
-            "Linear SVM (Calibrated)",
-            Pipeline([
-                ("vec", build_vietnamese_vectorizer()),
-                ("clf", CalibratedClassifierCV(LinearSVC(C=0.8, class_weight="balanced", random_state=42), cv=3)),
-            ]),
+            "SGD Classifier (Modified Huber)",
+            Pipeline([("vec", build_vietnamese_vectorizer()), ("clf", sgd_clf)]),
         ),
         (
             "Logistic Regression (Tuned L2)",
-            Pipeline([
-                ("vec", build_vietnamese_vectorizer()),
-                ("clf", LogisticRegression(C=3.0, max_iter=1000, class_weight="balanced", random_state=42)),
-            ]),
+            Pipeline([("vec", build_vietnamese_vectorizer()), ("clf", lr_clf)]),
+        ),
+        (
+            "Linear SVM (Calibrated)",
+            Pipeline([("vec", build_vietnamese_vectorizer()), ("clf", svm_clf)]),
+        ),
+        (
+            "Soft-Voting Ensemble (SVM + LogReg + SGD)",
+            Pipeline([("vec", build_vietnamese_vectorizer()), ("clf", ensemble_clf)]),
         ),
     ]
 
@@ -183,7 +216,7 @@ def train_and_benchmark_sentiment() -> dict:
     best_pipe = None
     best_row = None
 
-    print("\nĐang huấn luyện & so sánh 3 mô hình Học máy trên UIT-VSFC (3 nhãn gốc NEG / NEU / POS)...")
+    print("\nĐang huấn luyện & so sánh 5 mô hình Học máy trên UIT-VSFC (3 nhãn gốc NEG / NEU / POS)...")
     for name, pipe in candidates:
         pipe.fit(X_train, y_train)
         row = evaluate_classifier(name, pipe, X_val, y_val, X_test, y_test)

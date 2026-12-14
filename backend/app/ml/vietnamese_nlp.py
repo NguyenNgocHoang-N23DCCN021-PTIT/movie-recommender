@@ -254,15 +254,19 @@ class VietnameseNLP:
     def _try_load_phobert(self):
         try:
             from transformers import pipeline
+
+            local_finetuned = ARTIFACTS_DIR / "phobert_v2_uit_vsfc"
+            model_source = str(local_finetuned) if local_finetuned.exists() else settings.PHOBERT_SENTIMENT_MODEL
             self._phobert_pipeline = pipeline(
                 "sentiment-analysis",
-                model=settings.PHOBERT_SENTIMENT_MODEL,
-                tokenizer=settings.PHOBERT_SENTIMENT_MODEL,
+                model=model_source,
+                tokenizer=model_source,
             )
             self._phobert_loaded = True
-            print(f"[VietnameseNLP] Đã nạp mô hình PhoBERT: {settings.PHOBERT_SENTIMENT_MODEL}")
+            self._phobert_source = "PhoBERT-v2 Fine-tuned (UIT-VSFC)" if local_finetuned.exists() else settings.PHOBERT_SENTIMENT_MODEL
+            print(f"[VietnameseNLP] Đã nạp mô hình PhoBERT: {model_source}")
         except Exception as e:
-            print(f"[VietnameseNLP] Dùng fallback NLP tiếng Việt nhẹ (không nạp PhoBERT: {e})")
+            print(f"[VietnameseNLP] Dùng mô hình ML tự huấn luyện + Aspect NLP (chưa nạp PhoBERT: {e})")
             self._phobert_loaded = False
 
     def parse_query(self, query: str, known_titles: Optional[List[Tuple[str, str]]] = None) -> ParsedQuery:

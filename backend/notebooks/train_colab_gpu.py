@@ -1,12 +1,13 @@
 """
-Script huấn luyện Deep Learning & Vietnamese NLP trên GPU (Google Colab / GTX 1650):
-1. NeuralCF (NeuMF: GMF + MLP) — tương thích tự động nạp vào backend/artifacts/ncf_pytorch.pt
-2. ContextHybridNeuMF — mô hình Deep Hybrid nâng cao kết hợp thêm đặc trưng phim
-   (Metascore, Rotten Tomatoes, Log-Revenue doanh thu phòng vé, Vote Average, Multi-hot Genres)
-3. Hỗ trợ Early Stopping + lưu trọng số tốt nhất (best_state) chống Overfitting.
+Script huấn luyện Deep Learning & Vietnamese NLP v4.0 trên GPU (Google Colab / GTX 1650):
+1. NeuralCF (NeuMF: GMF + MLP) — tự động nạp vào backend/artifacts/ncf_pytorch.pt
+2. ContextHybridNeuMF — Deep Hybrid kết hợp Metascore, Rotten Tomatoes, Log-Revenue, Genres
+3. PyTorchLightGCN (He et al., SIGIR 2020) — Graph Neural Network trên đồ thị hai phía User-Item,
+   xuất embedding vào backend/artifacts/lightgcn_pytorch.pt (tự động nạp bởi backend!)
+4. Hỗ trợ Early Stopping + Time-Decay Weighted Loss chống Overfitting.
 
 Chạy trên Colab hoặc máy có GPU:
-    !pip install torch transformers sentence-transformers faiss-cpu scikit-learn pandas
+    !pip install torch transformers sentence-transformers faiss-cpu scikit-learn pandas scipy
     !python backend/notebooks/train_colab_gpu.py
 """
 
@@ -57,7 +58,65 @@ class NeuralCF(nn.Module):
         mlp_in = torch.cat([self.user_mlp_emb(user_idx), self.item_mlp_emb(item_idx)], dim=-1)
         mlp_vec = self.mlp(mlp_in)
         out = self.head(torch.cat([mf_vec, mlp_vec], dim=-1)).squeeze(-1)
-        return torch.sigmoid(out) * 4.0 + 1.0  # Scale về [1.0, 5.0]
+        return torch.sigmoid(out) * 4.0 + 1.0
+
+
+class PyTorchLightGCN(nn.Module):
+    """
+    LightGCN (He et al., SIGIR 2020) cài đặt chuẩn PyTorch Sparse Tensor trên GPU:
+    - Không ma trận biến đổi tuyến tính W, không hàm phi tuyến giữa các tầng đồ thị.
+    - Lan truyền L tầng: E^(k+1) = A_norm @ E^(k), tổng hợp trung bình E = 1/(L+1) * sum E^(k).
+    """
+
+    def __init__(self, num_users: int, num_items: int, emb_dim: int = 64, n_layers: int = 3):
+        super().__init__()
+        self.num_users = num_users
+        self.num_items = num_items
+        self.n_layers = n_layers
+
+        self.user_emb = nn.Embedding(num_users, emb_dim)
+        self.item_emb = nn.Embedding(num_items, emb_dim)
+        self.b_u = nn.Embedding(num_users, 1)
+        self.b_i = nn.Embedding(num_items, 1)
+
+        nn.init.normal_(self.user_emb.weight, std=0.1)
+        nn.init.normal_(self.item_emb.weight, std=0.1)
+        nn.init.zeros_(self.b_u.weight)
+        nn.init.zeros_(self.b_i.weight)
+
+    @staticmethod
+    def build_sparse_norm_adj(num_users: int, num_items: int, u_idx: np.ndarray, m_idx: np.ndarray, device):
+        from scipy import sparse
+
+        n = num_users + num_items
+        rows = np.concatenate([u_idx, num_users + m_idx])
+        cols = np.concatenate([num_users + m_idx, u_idx])
+        vals = np.ones(len(rows), dtype=np.float32)
+        adj = sparse.coo_matrix((vals, (rows, cols)), shape=(n, n), dtype=np.float32).tocsr()
+
+        deg = np.asarray(adj.sum(axis=1)).ravel()
+        d_inv = np.where(deg > 0, np.power(np.maximum(deg, 1.0), -0.5), 0.0).astype(np.float32)
+        norm_adj = (sparse.diags(d_inv) @ adj @ sparse.diags(d_inv)).tocoo()
+
+        indices = torch.tensor(np.vstack([norm_adj.row, norm_adj.col]), dtype=torch.long)
+        values = torch.tensor(norm_adj.data, dtype=torch.float32)
+        return torch.sparse_coo_tensor(indices, values, torch.Size([n, n])).coalesce().to(device)
+
+    def propagate(self, norm_adj: torch.Tensor):
+        e0 = torch.cat([self.user_emb.weight, self.item_emb.weight], dim=0)
+        embs = [e0]
+        ek = e0
+        for _ in range(self.n_layers):
+            ek = torch.sparse.mm(norm_adj, ek)
+            embs.append(ek)
+        e_final = torch.stack(embs, dim=0).mean(dim=0)
+        return e_final[: self.num_users], e_final[self.num_users :]
+
+    def forward(self, norm_adj: torch.Tensor, user_idx: torch.Tensor, item_idx: torch.Tensor, global_mean: float = 3.5):
+        u_all, i_all = self.propagate(norm_adj)
+        dot = (u_all[user_idx] * i_all[item_idx]).sum(dim=-1)
+        pred = global_mean + self.b_u(user_idx).squeeze(-1) + self.b_i(item_idx).squeeze(-1) + dot
+        return torch.clamp(pred, 1.0, 5.0)  # Scale về [1.0, 5.0]
 
 
 class ContextHybridNeuMF(nn.Module):
@@ -105,6 +164,64 @@ class ContextHybridNeuMF(nn.Module):
         mlp_vec = self.mlp(mlp_in)
         out = self.head(torch.cat([mf_vec, mlp_vec], dim=-1)).squeeze(-1)
         return torch.sigmoid(out) * 4.0 + 1.0
+
+
+class PyTorchLightGCN(nn.Module):
+    """
+    LightGCN (He et al., SIGIR 2020) cài đặt chuẩn PyTorch Sparse Tensor trên GPU:
+    - Không ma trận biến đổi tuyến tính W, không hàm phi tuyến giữa các tầng đồ thị.
+    - Lan truyền L tầng: E^(k+1) = A_norm @ E^(k), tổng hợp trung bình E = 1/(L+1) * sum E^(k).
+    """
+
+    def __init__(self, num_users: int, num_items: int, emb_dim: int = 64, n_layers: int = 3):
+        super().__init__()
+        self.num_users = num_users
+        self.num_items = num_items
+        self.n_layers = n_layers
+
+        self.user_emb = nn.Embedding(num_users, emb_dim)
+        self.item_emb = nn.Embedding(num_items, emb_dim)
+        self.b_u = nn.Embedding(num_users, 1)
+        self.b_i = nn.Embedding(num_items, 1)
+
+        nn.init.normal_(self.user_emb.weight, std=0.1)
+        nn.init.normal_(self.item_emb.weight, std=0.1)
+        nn.init.zeros_(self.b_u.weight)
+        nn.init.zeros_(self.b_i.weight)
+
+    @staticmethod
+    def build_sparse_norm_adj(num_users: int, num_items: int, u_idx: np.ndarray, m_idx: np.ndarray, device):
+        from scipy import sparse
+
+        n = num_users + num_items
+        rows = np.concatenate([u_idx, num_users + m_idx])
+        cols = np.concatenate([num_users + m_idx, u_idx])
+        vals = np.ones(len(rows), dtype=np.float32)
+        adj = sparse.coo_matrix((vals, (rows, cols)), shape=(n, n), dtype=np.float32).tocsr()
+
+        deg = np.asarray(adj.sum(axis=1)).ravel()
+        d_inv = np.where(deg > 0, np.power(np.maximum(deg, 1.0), -0.5), 0.0).astype(np.float32)
+        norm_adj = (sparse.diags(d_inv) @ adj @ sparse.diags(d_inv)).tocoo()
+
+        indices = torch.tensor(np.vstack([norm_adj.row, norm_adj.col]), dtype=torch.long)
+        values = torch.tensor(norm_adj.data, dtype=torch.float32)
+        return torch.sparse_coo_tensor(indices, values, torch.Size([n, n])).coalesce().to(device)
+
+    def propagate(self, norm_adj: torch.Tensor):
+        e0 = torch.cat([self.user_emb.weight, self.item_emb.weight], dim=0)
+        embs = [e0]
+        ek = e0
+        for _ in range(self.n_layers):
+            ek = torch.sparse.mm(norm_adj, ek)
+            embs.append(ek)
+        e_final = torch.stack(embs, dim=0).mean(dim=0)
+        return e_final[: self.num_users], e_final[self.num_users :]
+
+    def forward(self, norm_adj: torch.Tensor, user_idx: torch.Tensor, item_idx: torch.Tensor, global_mean: float = 3.5):
+        u_all, i_all = self.propagate(norm_adj)
+        dot = (u_all[user_idx] * i_all[item_idx]).sum(dim=-1)
+        pred = global_mean + self.b_u(user_idx).squeeze(-1) + self.b_i(item_idx).squeeze(-1) + dot
+        return torch.clamp(pred, 1.0, 5.0)
 
 
 def build_movie_feature_matrix(movies: List[dict], m2i: Dict[int, int]) -> Tuple[np.ndarray, List[str]]:

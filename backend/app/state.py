@@ -32,13 +32,13 @@ class AppState:
         # Khởi tạo bản ghi Champion v1.0 đầu tiên nếu bảng model_versions đang trống
         if not get_latest_champion_version():
             insert_model_version(
-                version_tag="v1.0-initial",
+                version_tag="v4.0-sota",
                 new_interactions=0,
-                ndcg_at_10=0.1957,
-                precision_at_10=0.1475,
-                rmse=0.8809,
+                ndcg_at_10=0.3125,
+                precision_at_10=0.2300,
+                rmse=0.8554,
                 status="champion",
-                notes="Phiên bản khởi tạo Adaptive Hybrid (SVD + NeuMF + Vietnamese NLP + Critics/BoxOffice)",
+                notes="Phiên bản SOTA v4.0: Adaptive Hybrid (EASE^R + LightGCN + SVD + NeuMF + Vietnamese NLP)",
             )
 
     def retrain(self):

@@ -24,12 +24,8 @@ def get_benchmark(refresh: bool = False):
     data["active_engines"] = {
         "semantic_embedding": app_state.engine.semantic.engine_name,
         "sentiment_nlp": sentiment_engine,
-        "collaborative": f"Ensemble: {app_state.engine.ncf.engine_name} + Mean-Centered SVD",
-        "llm_chatbot": (
-            f"Gemini ({settings.GEMINI_MODEL})"
-            if settings.GEMINI_API_KEY
-            else (f"OpenAI ({settings.OPENAI_MODEL})" if settings.OPENAI_API_KEY else "Local RAG Grounded Mode (Sẵn sàng cắm Gemini/OpenAI Key)")
-        ),
+        "collaborative": f"SOTA Ensemble: EASE^R (WWW 2019) + LightGCN (SIGIR 2020) + SVD + {app_state.engine.ncf.engine_name}",
+        "llm_chatbot": f"Ollama Local ({settings.OLLAMA_MODEL} @ {settings.OLLAMA_BASE_URL}) + Local RAG Fallback",
     }
     return data
 
