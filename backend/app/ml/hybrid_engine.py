@@ -15,6 +15,11 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from app.ml.collaborative import NCFRecommender, SVDRecommender
+from app.ml.continual_learning import (
+    build_temporal_signals,
+    get_current_time_context,
+    select_exploration_candidates,
+)
 from app.ml.embeddings import SemanticMovieIndex
 from app.ml.vietnamese_nlp import ParsedQuery, VietnameseNLP
 
@@ -122,11 +127,22 @@ class HybridRecommenderEngine:
         excluded_genres: Optional[List[str]] = None,
         today_moods: Optional[List[str]] = None,
         dismissed_movie_ids: Optional[List[int]] = None,
+        ratings_with_time: Optional[List[Tuple[int, float, str]]] = None,
+        user_events: Optional[List[dict]] = None,
+        bandit_stats: Optional[Dict[str, Dict[str, float]]] = None,
+        enable_exploration: bool = True,
         top_k: int = 12,
         exclude_rated: bool = True,
     ) -> dict:
-        """Gợi ý cá nhân hóa Adaptive Hybrid có tuân thủ ràng buộc hôm nay & luôn trả về >= 10 phim."""
-        # Đảm bảo tối thiểu 10 phim đề xuất theo yêu cầu hệ thống
+        """
+        Gợi ý cá nhân hóa Adaptive Hybrid v3.0 (Continual Learning):
+        - Time-Decay Weighting cho ratings & hành vi ngầm
+        - Short-Term Session Profile (5 hành vi gần nhất) + Long-Term Profile
+        - Phạt tức thời `review_bounce` (xem review rồi bấm X thoát ra không chọn)
+        - Ngữ cảnh thời điểm (Time-of-Day / Day-of-Week Context)
+        - Thompson Sampling Multi-Armed Bandit (~15% slot khám phá gu mới)
+        - Luôn tuân thủ ràng buộc hôm nay & trả về >= 10 phim.
+        """
         effective_top_k = max(10, top_k)
 
         rated_map = {mid: r for mid, r in user_ratings}
@@ -136,10 +152,17 @@ class HybridRecommenderEngine:
         active_mood_set = set(today_moods or []) | set(preferred_moods or [])
         today_mood_set = set(today_moods or [])
 
-        n_inter = len(user_ratings)
-        weights = self._compute_adaptive_weights(n_inter)
+        # 1. Ngữ cảnh thời điểm + tổng hợp tín hiệu Time-Decay & Hành vi ngầm
+        time_ctx = get_current_time_context()
+        r_with_t = ratings_with_time if ratings_with_time is not None else [(m, r, "") for m, r in user_ratings]
+        events = user_events or []
+        temporal = build_temporal_signals(r_with_t, events, time_ctx["slot"])
 
-        effective_profile: List[Tuple[int, float]] = list(user_ratings)
+        n_inter = len(user_ratings)
+        weights = self._compute_adaptive_weights(n_inter + min(6, temporal["total_events"] // 2))
+
+        # 2. Xây Long-Term Profile (Time-Decayed Ratings + Events + Vietnamese Reviews)
+        long_profile: List[Tuple[int, float]] = list(temporal["long_term_items"])
         pos_review_genres: Dict[str, int] = {}
         if user_reviews:
             for rv in user_reviews:
@@ -147,16 +170,31 @@ class HybridRecommenderEngine:
                 sent_score = float(rv.get("sentiment_score", 0.0))
                 implied = float(rv.get("implied_rating", 3.0))
                 if mid not in rated_map:
-                    effective_profile.append((mid, implied))
+                    long_profile.append((mid, implied))
                 else:
-                    effective_profile.append((mid, float(np.clip(rated_map[mid] + sent_score * 0.4, 1.0, 5.0))))
+                    long_profile.append((mid, float(np.clip(rated_map[mid] + sent_score * 0.4, 1.0, 5.0))))
                 if sent_score > 0.2 and mid in self.movie_by_id:
                     for g in self.movie_by_id[mid]["genres"]:
                         pos_review_genres[g] = pos_review_genres.get(g, 0) + 1
 
-        content_scores = self.semantic.content_scores_from_profile(effective_profile)
+        content_long = self.semantic.content_scores_from_profile(long_profile)
+        content_short = (
+            self.semantic.content_scores_from_profile(temporal["short_term_items"])
+            if temporal["short_term_items"]
+            else {}
+        )
         ncf_scores = self.ncf.predict_all(user_id)
         svd_scores = self.svd.predict_all(user_id)
+
+        # Tính mức giảm điểm lan tỏa cho các phim quá giống phim vừa bị `review_bounce`
+        bounced_movies: Dict[int, float] = temporal["bounced_movies"]
+        bounce_similar_penalty: Dict[int, float] = {}
+        for b_mid, b_pen in bounced_movies.items():
+            for sim_mid, sim_val in self.semantic.get_similar_movies(b_mid, top_k=15):
+                if sim_val > 0.45:
+                    bounce_similar_penalty[sim_mid] = max(
+                        bounce_similar_penalty.get(sim_mid, 0.0), b_pen * sim_val * 0.35
+                    )
 
         top_liked = sorted(
             [(mid, r) for mid, r in user_ratings if r >= 4.0 and mid in self.movie_by_id],
@@ -166,6 +204,14 @@ class HybridRecommenderEngine:
         for mid, _ in top_liked:
             for g in self.movie_by_id[mid]["genres"]:
                 liked_genres_count[g] = liked_genres_count.get(g, 0) + 1
+        dominant_genres = {
+            g for g, _ in sorted(liked_genres_count.items(), key=lambda x: -x[1])[:2]
+        }
+
+        ctx_genres = set(time_ctx["boost_genres"])
+        ctx_moods = set(time_ctx["boost_moods"])
+        slot_genre_scores = temporal["slot_genre_scores"]
+        b_stats = bandit_stats or {}
 
         candidates = []
         filtered_out_count = 0
@@ -181,41 +227,60 @@ class HybridRecommenderEngine:
             m_genres = set(m["genres"])
             m_moods = set(m.get("moods", []))
 
-            # Lọc cứng các thể loại user đã chặn (VD: "Không đề xuất phim Kinh dị hôm nay")
+            # Lọc cứng các thể loại user đã chặn hôm nay / lâu dài
             if excluded_genre_set and (m_genres & excluded_genre_set):
                 filtered_out_count += 1
                 continue
 
             q_score = self._popularity_score(m)
-            c_score = content_scores.get(mid, q_score)
+            c_long = content_long.get(mid, q_score)
+            c_score = (
+                0.72 * c_long + 0.28 * content_short.get(mid, c_long)
+                if content_short
+                else c_long
+            )
+
             has_cf = mid in ncf_scores or mid in svd_scores
             if has_cf:
                 cf_score = 0.72 * svd_scores.get(mid, q_score) + 0.28 * ncf_scores.get(mid, q_score)
             else:
                 cf_score = c_score
 
-            # Thưởng thể loại yêu thích (từ Onboarding)
-            genre_bonus = 0.0
-            if preferred_genre_set:
-                overlap = len(m_genres & preferred_genre_set)
-                genre_bonus = min(0.95, overlap * 0.40)
+            # Thưởng thể loại yêu thích (Onboarding)
+            genre_bonus = min(0.95, len(m_genres & preferred_genre_set) * 0.40) if preferred_genre_set else 0.0
 
-            # Thưởng tâm trạng hôm nay / tâm trạng khảo sát
+            # Thưởng tâm trạng hôm nay / khảo sát
             mood_bonus = 0.0
             if active_mood_set:
-                today_hits = len(m_moods & today_mood_set)
-                base_hits = len(m_moods & active_mood_set)
-                mood_bonus = min(0.90, today_hits * 0.45 + base_hits * 0.22)
+                mood_bonus = min(0.90, len(m_moods & today_mood_set) * 0.45 + len(m_moods & active_mood_set) * 0.22)
+
+            # Thưởng ngữ cảnh thời điểm (Time-of-Day / Day-of-Week + thói quen khung giờ của user)
+            time_bonus = 0.0
+            if m_genres & ctx_genres or m_moods & ctx_moods:
+                time_bonus += 0.14
+            user_slot_aff = sum(slot_genre_scores.get(g, 0.0) for g in m["genres"])
+            if user_slot_aff != 0.0:
+                time_bonus += float(np.clip(user_slot_aff * 0.08, -0.20, 0.22))
 
             # Thưởng từ review tiếng Việt tích cực
-            sent_bonus = 0.0
-            for g in m["genres"]:
-                if g in pos_review_genres:
-                    sent_bonus += 0.12
-            sent_bonus = min(0.35, sent_bonus)
+            sent_bonus = min(0.35, sum(0.12 for g in m["genres"] if g in pos_review_genres))
 
-            if n_inter == 0:
-                final_score = q_score * 0.72 + genre_bonus * 1.1 + mood_bonus * 1.0
+            # Phạt hành vi ngầm (xem review rồi bấm X thoát ra -> review_bounce)
+            bounce_pen = bounced_movies.get(mid, 0.0) + bounce_similar_penalty.get(mid, 0.0)
+
+            # Điều chỉnh nhẹ theo Bandit Beta mean nếu user đã có phản hồi trên thể loại
+            bandit_adj = 0.0
+            if b_stats:
+                rates = [
+                    b_stats[g]["alpha"] / (b_stats[g]["alpha"] + b_stats[g]["beta"])
+                    for g in m["genres"]
+                    if g in b_stats
+                ]
+                if rates:
+                    bandit_adj = float(np.clip((float(np.mean(rates)) - 0.5) * 0.40, -0.22, 0.22))
+
+            if n_inter == 0 and not content_short:
+                final_score = q_score * 0.72 + genre_bonus * 1.1 + mood_bonus * 1.0 + time_bonus - bounce_pen + bandit_adj
             else:
                 final_score = (
                     weights["cf"] * cf_score
@@ -224,10 +289,13 @@ class HybridRecommenderEngine:
                     + sent_bonus
                     + genre_bonus * 0.35
                     + mood_bonus * 0.65
+                    + time_bonus
+                    + bandit_adj
+                    - bounce_pen
                 )
 
             final_score = float(np.clip(final_score, 1.0, 5.0))
-            match_pct = int(np.clip(round((final_score / 5.0) * 100), 60, 99))
+            match_pct = int(np.clip(round((final_score / 5.0) * 100), 58, 99))
 
             reasons = self._build_xai_reasons(
                 movie=m,
@@ -240,24 +308,30 @@ class HybridRecommenderEngine:
                 cf_score=cf_score,
                 c_score=c_score,
                 n_inter=n_inter,
+                time_ctx=time_ctx if time_bonus >= 0.14 else None,
             )
 
             candidates.append({
                 "movie": m,
                 "score": round(final_score, 3),
                 "match_percent": match_pct,
+                "is_exploration": False,
+                "exploration_genre": None,
                 "xai_reasons": reasons,
                 "score_breakdown": {
                     "collaborative_ncf_svd": round(cf_score, 2),
-                    "vietnamese_semantic": round(c_score, 2),
-                    "mood_sentiment": round(sent_bonus + mood_bonus, 2),
+                    "temporal_semantic": round(c_score, 2),
+                    "context_sentiment": round(sent_bonus + mood_bonus + time_bonus - bounce_pen, 2),
                     "critic_boxoffice_prior": round(q_score, 2),
                 },
             })
 
         candidates.sort(key=lambda x: -x["score"])
 
-        # Đa dạng hóa nhẹ (tối đa 2 phim cùng đạo diễn trong top đầu) nhưng LUÔN đảm bảo >= effective_top_k
+        # Dành ~15% slot (2 phim) cho Thompson Sampling Bandit Exploration (phá vỡ Bong bóng lọc)
+        n_explore = 2 if (enable_exploration and effective_top_k >= 10) else 0
+        exploit_target = effective_top_k - n_explore
+
         selected = []
         overflow = []
         director_counts: Dict[str, int] = {}
@@ -268,14 +342,55 @@ class HybridRecommenderEngine:
                 continue
             director_counts[d] = director_counts.get(d, 0) + 1
             selected.append(item)
-            if len(selected) >= effective_top_k:
+            if len(selected) >= exploit_target:
                 break
 
+        # Chèn 2 phim Khám phá gu mới từ Thompson Sampling Bandit
+        selected_ids = {x["movie"]["id"] for x in selected}
+        explore_picks = []
+        if n_explore > 0:
+            explore_picks = select_exploration_candidates(
+                all_movies=self.movies,
+                bandit_stats=b_stats,
+                already_selected_ids=selected_ids,
+                excluded_genres=excluded_genre_set,
+                dismissed_ids=dismissed_set,
+                rated_ids=set(rated_map.keys()) if exclude_rated else set(),
+                bounced_ids=set(bounced_movies.keys()),
+                dominant_genres=dominant_genres,
+                n_explore=n_explore,
+                user_id=user_id,
+            )
+            for exp_movie, exp_genre, sample_val in explore_picks:
+                q_s = self._popularity_score(exp_movie)
+                meta_txt = f"Metascore {exp_movie['metascore']}/100" if exp_movie.get("metascore") else f"★ {exp_movie['vote_average']}/10"
+                selected.append({
+                    "movie": exp_movie,
+                    "score": round(q_s, 3),
+                    "match_percent": int(np.clip(round(74 + sample_val * 20), 72, 95)),
+                    "is_exploration": True,
+                    "exploration_genre": exp_genre,
+                    "xai_reasons": [
+                        f"✨ Khám phá gu mới (Bandit Exploration): thể loại {exp_genre} ({meta_txt})",
+                        "Được chọn bởi Thompson Sampling giúp mở rộng trải nghiệm điện ảnh của bạn",
+                    ],
+                    "score_breakdown": {
+                        "bandit_thompson_sample": sample_val,
+                        "critic_boxoffice_prior": round(q_s, 2),
+                        "exploration_slot": 1.0,
+                        "temporal_semantic": round(content_long.get(exp_movie["id"], q_s), 2),
+                    },
+                })
+                selected_ids.add(exp_movie["id"])
+
+        # Bổ sung từ overflow/candidates để LUÔN đảm bảo >= effective_top_k (>= 10 phim)
         if len(selected) < effective_top_k:
-            for item in overflow:
-                selected.append(item)
-                if len(selected) >= effective_top_k:
-                    break
+            for item in overflow + candidates:
+                if item["movie"]["id"] not in selected_ids:
+                    selected.append(item)
+                    selected_ids.add(item["movie"]["id"])
+                    if len(selected) >= effective_top_k:
+                        break
 
         return {
             "user_id": user_id,
@@ -287,6 +402,15 @@ class HybridRecommenderEngine:
                 "today_moods": sorted(today_mood_set),
                 "dismissed_count": len(dismissed_set),
                 "filtered_out_movies": filtered_out_count,
+            },
+            "learning_telemetry": {
+                "time_context": time_ctx,
+                "profile_maturity_pct": temporal["maturity_pct"],
+                "implicit_events_count": temporal["total_events"],
+                "review_bounce_count": temporal["review_bounce_count"],
+                "short_term_active": len(temporal["short_term_items"]) > 0,
+                "exploration_slots": len(explore_picks),
+                "time_decay_half_life_days": 30,
             },
             "items": selected,
         }
@@ -303,6 +427,7 @@ class HybridRecommenderEngine:
         cf_score: float,
         c_score: float,
         n_inter: int,
+        time_ctx: Optional[dict] = None,
     ) -> List[str]:
         reasons = []
         m_genres = set(movie["genres"])
@@ -312,6 +437,10 @@ class HybridRecommenderEngine:
         matched_today = sorted(m_moods & today_mood_set)
         if matched_today:
             reasons.append(f"Hợp tâm trạng hôm nay bạn chọn: {', '.join(matched_today[:2])}")
+
+        # 0b. Lý do ngữ cảnh thời điểm
+        if time_ctx and not matched_today and (m_moods & set(time_ctx["boost_moods"])):
+            reasons.append(f"{time_ctx['emoji']} Phù hợp khung giờ {time_ctx['label_vi'].lower()}")
 
         # 1. Lý do tương đồng nội dung với phim user đã thích
         if top_liked and self.semantic.semantic_vectors is not None:

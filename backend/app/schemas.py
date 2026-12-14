@@ -75,3 +75,10 @@ class AIReviewRequest(BaseModel):
     user_id: int = 1
     perspective: str = Field(default="both")  # "both" | "critic" | "audience"
     gemini_api_key: Optional[str] = None
+
+
+class UserEventRequest(BaseModel):
+    user_id: int
+    movie_id: int
+    event_type: str = Field(..., min_length=2, max_length=40)
+    dwell_seconds: float = Field(default=0.0, ge=0.0, le=3600.0)

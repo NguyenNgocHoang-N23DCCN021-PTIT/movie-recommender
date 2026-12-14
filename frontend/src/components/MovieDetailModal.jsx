@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Star,
@@ -18,7 +18,15 @@ import {
 import { api } from '../api/client';
 import PosterImage from './PosterImage';
 
-export default function MovieDetailModal({ movieId, recContext, userId, onClose, onSelectMovie, onInteractionSaved }) {
+export default function MovieDetailModal({
+  movieId,
+  recContext,
+  userId,
+  onClose,
+  onSelectMovie,
+  onInteractionSaved,
+  onImplicitFeedback,
+}) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedStar, setSelectedStar] = useState(0);
@@ -32,27 +40,73 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
   const [aiReviewLoading, setAiReviewLoading] = useState(false);
   const [aiReviewError, setAiReviewError] = useState('');
 
+  // Implicit Feedback Refs (Theo dõi thời gian xem & phát hiện review_bounce khi bấm X thoát ra)
+  const openedAtRef = useRef(Date.now());
+  const didViewReviewRef = useRef(false);
+  const didPositiveActionRef = useRef(false);
+
   useEffect(() => {
     if (!movieId) return;
+    openedAtRef.current = Date.now();
+    didViewReviewRef.current = false;
+    didPositiveActionRef.current = false;
+
     setLoading(true);
     setLastSentiment(null);
     setAiReview(null);
     setAiReviewError('');
+
+    // Ghi nhận hành vi ngầm mở xem chi tiết phim
+    api.trackEvent(userId, movieId, 'view_detail', 0).catch(() => {});
+
     api
       .getMovieDetail(movieId, userId)
       .then((data) => {
         setDetail(data);
         setSelectedStar(data.user_rating || 0);
+        if (data.user_rating && data.user_rating >= 3.5) {
+          didPositiveActionRef.current = true;
+        }
       })
       .finally(() => setLoading(false));
   }, [movieId, userId]);
 
   if (!movieId) return null;
 
+  const emitCloseImplicitSignal = async () => {
+    const dwellSeconds = (Date.now() - openedAtRef.current) / 1000;
+    const movieTitle = detail?.movie?.title_vi || 'phim này';
+
+    // Trường hợp đặc biệt của Đề xuất 2: Đã mở xem review phim rồi bấm X thoát ra xem phim khác mà KHÔNG đánh giá/chọn
+    if (didViewReviewRef.current && !didPositiveActionRef.current) {
+      await api.trackEvent(userId, movieId, 'review_bounce', dwellSeconds).catch(() => {});
+      if (onImplicitFeedback) onImplicitFeedback('review_bounce', movieTitle);
+      return;
+    }
+
+    // Đóng nhanh dưới 5 giây mà không tương tác -> quick_bounce
+    if (!didPositiveActionRef.current && dwellSeconds < 5) {
+      await api.trackEvent(userId, movieId, 'quick_bounce', dwellSeconds).catch(() => {});
+      if (onImplicitFeedback) onImplicitFeedback('quick_bounce', movieTitle);
+    }
+  };
+
+  const handleCloseModal = async () => {
+    await emitCloseImplicitSignal();
+    onClose();
+  };
+
+  const handleSwitchMovie = async (nextMovieId, nextCtx) => {
+    await emitCloseImplicitSignal();
+    onSelectMovie(nextMovieId, nextCtx);
+  };
+
   const handleGenerateAIReview = async (targetPerspective = aiPerspective) => {
     setAiPerspective(targetPerspective);
     setAiReviewLoading(true);
     setAiReviewError('');
+    didViewReviewRef.current = true;
+    api.trackEvent(userId, movieId, 'ai_review_viewed', (Date.now() - openedAtRef.current) / 1000).catch(() => {});
     try {
       const savedGeminiKey = localStorage.getItem('cinemind_gemini_key') || null;
       const res = await api.getMovieAIReview(movieId, userId, targetPerspective, savedGeminiKey);
@@ -66,6 +120,7 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
 
   const handleQuickRate = async (star) => {
     setSelectedStar(star);
+    didPositiveActionRef.current = true;
     await api.rateMovie(userId, movieId, star);
     onInteractionSaved();
   };
@@ -73,6 +128,7 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
   const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (!reviewText.trim()) return;
+    didPositiveActionRef.current = true;
     setSubmitting(true);
     try {
       const res = await api.submitReview(userId, movieId, reviewText.trim(), selectedStar || null);
@@ -91,11 +147,17 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
   const breakdown = recContext?.score_breakdown;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleCloseModal();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md"
+    >
       <div className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#11131e] border border-white/15 shadow-2xl">
         <button
-          onClick={onClose}
+          onClick={handleCloseModal}
           className="sticky top-4 float-right mr-4 z-30 p-2 rounded-full bg-black/70 hover:bg-rose-600 text-white border border-white/15 transition"
+          title="Đóng cửa sổ"
         >
           <X className="w-5 h-5" />
         </button>
@@ -509,7 +571,7 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
                   {detail.similar_movies.map((sm) => (
                     <div
                       key={sm.movie.id}
-                      onClick={() => onSelectMovie(sm.movie.id, null)}
+                      onClick={() => handleSwitchMovie(sm.movie.id, null)}
                       className="rounded-xl overflow-hidden bg-white/5 border border-white/10 hover:border-rose-500/50 cursor-pointer transition group"
                     >
                       <div className="aspect-[2/3] relative">

@@ -5,6 +5,7 @@ import Navbar from './components/Navbar';
 import HeroBanner from './components/HeroBanner';
 import MoodSearchBar from './components/MoodSearchBar';
 import TodayPreferencesBar from './components/TodayPreferencesBar';
+import LearningStatusBar from './components/LearningStatusBar';
 import RankingRow from './components/RankingRow';
 import MovieCard from './components/MovieCard';
 import MovieDetailModal from './components/MovieDetailModal';
@@ -41,6 +42,7 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [learningRefreshKey, setLearningRefreshKey] = useState(0);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -134,19 +136,30 @@ export default function App() {
 
   const handleInteractionSaved = () => {
     loadRecommendations(activeUserId, recCount);
+    setLearningRefreshKey((k) => k + 1);
     api.getUsers().then((r) => setDemoUsers(r.users || []));
     showToast('Đã cập nhật mô hình Hybrid ML theo tương tác mới của bạn!');
+  };
+
+  const handleImplicitFeedback = (eventType, title) => {
+    loadRecommendations(activeUserId, recCount);
+    setLearningRefreshKey((k) => k + 1);
+    if (eventType === 'review_bounce') {
+      showToast(`🧠 AI ghi nhận bạn xem review "${title}" rồi bấm X bỏ qua — tự giảm ưu tiên gu tương tự!`);
+    }
   };
 
   const handleConstraintsUpdated = (updatedUser, msg) => {
     if (updatedUser) setCurrentUser(updatedUser);
     loadRecommendations(activeUserId, recCount);
+    setLearningRefreshKey((k) => k + 1);
     if (msg) showToast(msg);
   };
 
   const handleDismissMovie = async (movieId, title) => {
     await api.dismissMovie(activeUserId, movieId);
     loadRecommendations(activeUserId, recCount);
+    setLearningRefreshKey((k) => k + 1);
     showToast(`Đã ẩn "${title}" — AI đã thay thế phim mới vào danh sách đề xuất!`);
   };
 
@@ -278,6 +291,13 @@ export default function App() {
                 user={currentUser}
                 activeConstraints={recData?.active_constraints}
                 onUpdated={handleConstraintsUpdated}
+              />
+
+              {/* Live Continual Learning Status Strip (Time-Decay, Implicit Bounce, Bandit, Time-of-Day) */}
+              <LearningStatusBar
+                userId={activeUserId}
+                telemetry={recData?.learning_telemetry}
+                refreshKey={learningRefreshKey}
               />
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -456,6 +476,7 @@ export default function App() {
           setDetailRecContext(ctx);
         }}
         onInteractionSaved={handleInteractionSaved}
+        onImplicitFeedback={handleImplicitFeedback}
       />
 
       {showOnboarding && (

@@ -129,6 +129,39 @@ def init_db(force_reseed: bool = False):
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (user_id, movie_id)
         );
+
+        CREATE TABLE IF NOT EXISTS user_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            movie_id INTEGER NOT NULL,
+            event_type TEXT NOT NULL,
+            weight REAL NOT NULL,
+            dwell_seconds REAL DEFAULT 0.0,
+            time_slot TEXT DEFAULT '',
+            genres_json TEXT DEFAULT '[]',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS bandit_genre_stats (
+            user_id INTEGER NOT NULL,
+            genre TEXT NOT NULL,
+            alpha REAL DEFAULT 1.0,
+            beta REAL DEFAULT 1.0,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, genre)
+        );
+
+        CREATE TABLE IF NOT EXISTS model_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            version_tag TEXT NOT NULL,
+            new_interactions INTEGER DEFAULT 0,
+            ndcg_at_10 REAL DEFAULT 0.0,
+            precision_at_10 REAL DEFAULT 0.0,
+            rmse REAL DEFAULT 0.0,
+            status TEXT NOT NULL,
+            notes TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     conn.commit()
@@ -628,6 +661,8 @@ def reset_user_profile(user_id: int):
     conn.execute("DELETE FROM ratings WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM reviews WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM dismissed_movies WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM user_events WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM bandit_genre_stats WHERE user_id = ?", (user_id,))
     conn.execute(
         """
         UPDATE users
@@ -644,3 +679,152 @@ def reset_user_profile(user_id: int):
     )
     conn.commit()
     conn.close()
+
+
+# ==================== CONTINUAL LEARNING & MLOPS HELPERS ====================
+
+def get_user_ratings_with_time(user_id: int) -> List[Tuple[int, float, str]]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT movie_id, rating, updated_at FROM ratings WHERE user_id = ? ORDER BY updated_at DESC",
+        (user_id,),
+    ).fetchall()
+    conn.close()
+    return [(r["movie_id"], float(r["rating"]), str(r["updated_at"] or "")) for r in rows]
+
+
+def log_user_event(
+    user_id: int,
+    movie_id: int,
+    event_type: str,
+    weight: float,
+    genres: List[str],
+    time_slot: str,
+    dwell_seconds: float = 0.0,
+) -> dict:
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO user_events (user_id, movie_id, event_type, weight, dwell_seconds, time_slot, genres_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            movie_id,
+            event_type,
+            float(weight),
+            float(dwell_seconds),
+            time_slot,
+            json.dumps(genres, ensure_ascii=False),
+        ),
+    )
+    eid = cur.lastrowid
+    conn.commit()
+    row = cur.execute(
+        """
+        SELECT e.*, m.title_vi
+        FROM user_events e
+        LEFT JOIN movies m ON m.id = e.movie_id
+        WHERE e.id = ?
+        """,
+        (eid,),
+    ).fetchone()
+    conn.close()
+    d = dict(row)
+    d["genres"] = json.loads(d.pop("genres_json", "[]") or "[]")
+    return d
+
+
+def get_user_events(user_id: int, limit: int = 80) -> List[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        """
+        SELECT e.*, m.title_vi
+        FROM user_events e
+        LEFT JOIN movies m ON m.id = e.movie_id
+        WHERE e.user_id = ?
+        ORDER BY e.id DESC
+        LIMIT ?
+        """,
+        (user_id, limit),
+    ).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["genres"] = json.loads(d.pop("genres_json", "[]") or "[]")
+        out.append(d)
+    return out
+
+
+def update_bandit_genre_arm(user_id: int, genres: List[str], delta_alpha: float = 0.0, delta_beta: float = 0.0):
+    if not genres or (delta_alpha == 0.0 and delta_beta == 0.0):
+        return
+    conn = get_conn()
+    for g in genres:
+        conn.execute(
+            """
+            INSERT INTO bandit_genre_stats (user_id, genre, alpha, beta, updated_at)
+            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id, genre) DO UPDATE SET
+                alpha = MAX(0.5, bandit_genre_stats.alpha + ?),
+                beta = MAX(0.5, bandit_genre_stats.beta + ?),
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, g, max(0.5, 1.0 + delta_alpha), max(0.5, 1.0 + delta_beta), delta_alpha, delta_beta),
+        )
+    conn.commit()
+    conn.close()
+
+
+def get_bandit_stats(user_id: int) -> Dict[str, Dict[str, float]]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT genre, alpha, beta FROM bandit_genre_stats WHERE user_id = ?", (user_id,)
+    ).fetchall()
+    conn.close()
+    return {r["genre"]: {"alpha": float(r["alpha"]), "beta": float(r["beta"])} for r in rows}
+
+
+def insert_model_version(
+    version_tag: str,
+    new_interactions: int,
+    ndcg_at_10: float,
+    precision_at_10: float,
+    rmse: float,
+    status: str,
+    notes: str = "",
+) -> dict:
+    conn = get_conn()
+    cur = conn.cursor()
+    if status == "champion":
+        cur.execute("UPDATE model_versions SET status = 'archived' WHERE status = 'champion'")
+    cur.execute(
+        """
+        INSERT INTO model_versions (version_tag, new_interactions, ndcg_at_10, precision_at_10, rmse, status, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (version_tag, new_interactions, ndcg_at_10, precision_at_10, rmse, status, notes),
+    )
+    vid = cur.lastrowid
+    conn.commit()
+    row = cur.execute("SELECT * FROM model_versions WHERE id = ?", (vid,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+def get_model_versions(limit: int = 15) -> List[dict]:
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM model_versions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_latest_champion_version() -> Optional[dict]:
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT * FROM model_versions WHERE status = 'champion' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None

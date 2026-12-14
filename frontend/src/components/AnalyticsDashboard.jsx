@@ -8,12 +8,19 @@ import {
   Sparkles,
   CheckCircle2,
   ShieldAlert,
+  GitBranch,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api/client';
 
 export default function AnalyticsDashboard() {
   const [benchmark, setBenchmark] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // MLOps Champion–Challenger Model Versions
+  const [mlops, setMlops] = useState({ versions: [], pending_new_interactions: 0, auto_retrain_threshold: 10 });
+  const [retraining, setRetraining] = useState(false);
+  const [retrainMsg, setRetrainMsg] = useState('');
 
   // Interactive Vietnamese Sentiment & NLP Sandbox
   const [sentInput, setSentInput] = useState(
@@ -34,8 +41,34 @@ export default function AnalyticsDashboard() {
       .finally(() => setLoading(false));
   };
 
+  const loadModelVersions = () => {
+    api.getModelVersions().then(setMlops).catch(() => {});
+  };
+
+  const handleChampionChallenger = async () => {
+    setRetraining(true);
+    setRetrainMsg('');
+    try {
+      const res = await api.retrainChampionChallenger();
+      setMlops((prev) => ({
+        ...prev,
+        versions: res.versions || prev.versions,
+        pending_new_interactions: res.pending_new_interactions ?? 0,
+      }));
+      setRetrainMsg(
+        res.promoted
+          ? `✅ Đã promote ${res.version.version_tag} thành Champion mới (NDCG@10: ${(res.challenger_ndcg * 100).toFixed(2)}%)!`
+          : `⚠️ Giữ nguyên Champion cũ (${res.version.notes})`
+      );
+      loadBenchmark(false);
+    } finally {
+      setRetraining(false);
+    }
+  };
+
   useEffect(() => {
     loadBenchmark(false);
+    loadModelVersions();
     api.testSentiment(sentInput).then(setSentResult);
     api.testNlpParse(parseInput).then(setParseResult);
   }, []);
@@ -343,6 +376,75 @@ export default function AnalyticsDashboard() {
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* MLOps Champion–Challenger Continual Learning Panel */}
+      <div className="glass-panel rounded-3xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <GitBranch className="w-5 h-5 text-emerald-400" />
+              Vòng lặp MLOps: Tự động Huấn luyện lại (Champion – Challenger)
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Tự động huấn luyện lại khi đủ {mlops.auto_retrain_threshold} tương tác mới ({mlops.pending_new_interactions}/{mlops.auto_retrain_threshold} đang chờ) và chỉ thay thế Champion khi NDCG@10 không suy giảm.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={retraining}
+            onClick={handleChampionChallenger}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-xs font-bold text-white shadow-lg transition shrink-0"
+          >
+            <Zap className={`w-4 h-4 ${retraining ? 'animate-pulse' : ''}`} />
+            {retraining ? 'Đang chạy Challenger...' : 'Chạy Champion–Challenger ngay'}
+          </button>
+        </div>
+
+        {retrainMsg && (
+          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-200 font-semibold">
+            {retrainMsg}
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
+                <th className="py-2.5 pr-3">Phiên bản</th>
+                <th className="py-2.5 px-3">Trạng thái</th>
+                <th className="py-2.5 px-3 text-right">NDCG@10 ↑</th>
+                <th className="py-2.5 px-3 text-right">Precision@10 ↑</th>
+                <th className="py-2.5 px-3 text-right">RMSE ↓</th>
+                <th className="py-2.5 pl-3">Ghi chú đánh giá</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {(mlops.versions || []).map((v) => (
+                <tr key={v.id} className="text-slate-200">
+                  <td className="py-2.5 pr-3 font-mono font-bold text-white">{v.version_tag}</td>
+                  <td className="py-2.5 px-3">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        v.status === 'champion'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : v.status === 'rejected'
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          : 'bg-white/5 text-slate-400'
+                      }`}
+                    >
+                      {v.status}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono text-emerald-300">{(v.ndcg_at_10 * 100).toFixed(2)}%</td>
+                  <td className="py-2.5 px-3 text-right font-mono text-sky-300">{(v.precision_at_10 * 100).toFixed(2)}%</td>
+                  <td className="py-2.5 px-3 text-right font-mono">{v.rmse.toFixed(4)}</td>
+                  <td className="py-2.5 pl-3 text-slate-400">{v.notes}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

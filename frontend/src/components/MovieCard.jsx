@@ -28,12 +28,22 @@ export default function MovieCard({ item, onSelect, onDismiss }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#141724] via-transparent to-black/35" />
 
-        {/* Match % Badge */}
-        {matchPct && (
-          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-1">
+        {/* Match % Badge or Bandit Exploration Badge */}
+        {item.is_exploration ? (
+          <div
+            className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-violet-600/90 backdrop-blur-md border border-violet-300/50 text-white text-[10px] font-extrabold flex items-center gap-1 shadow-lg"
+            title={`Thompson Sampling Bandit gợi ý khám phá thể loại ${item.exploration_genre}`}
+          >
             <Sparkles className="w-3 h-3" />
-            {matchPct}% khớp
+            Khám phá gu mới
           </div>
+        ) : (
+          matchPct && (
+            <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-1">
+              <Sparkles className="w-3 h-3" />
+              {matchPct}% khớp
+            </div>
+          )
         )}
 
         {/* Rating Badge */}

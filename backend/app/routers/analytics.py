@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.config import settings
+from app.database import get_model_versions
 from app.schemas import MoodSearchRequest, SentimentTestRequest
 from app.state import app_state
 
@@ -15,7 +16,7 @@ def get_benchmark(refresh: bool = False):
         "sentiment_nlp": (
             settings.PHOBERT_SENTIMENT_MODEL
             if app_state.engine.nlp._phobert_loaded
-            else "Vietnamese Hybrid Sentiment (Negation & Intensifier Aware)"
+            else "Vietnamese Aspect-Based Sentiment (Negation & Intensifier Aware)"
         ),
         "collaborative": f"Ensemble: {app_state.engine.ncf.engine_name} + Mean-Centered SVD",
         "llm_chatbot": (
@@ -25,6 +26,22 @@ def get_benchmark(refresh: bool = False):
         ),
     }
     return data
+
+
+@router.get("/model-versions")
+def list_model_versions():
+    return {
+        "versions": get_model_versions(limit=15),
+        "pending_new_interactions": app_state.pending_new_interactions,
+        "auto_retrain_threshold": app_state.auto_retrain_threshold,
+    }
+
+
+@router.post("/retrain-champion-challenger")
+def trigger_champion_challenger():
+    res = app_state.run_champion_challenger_retrain(trigger="manual")
+    res["versions"] = get_model_versions(limit=15)
+    return res
 
 
 @router.post("/test-sentiment")

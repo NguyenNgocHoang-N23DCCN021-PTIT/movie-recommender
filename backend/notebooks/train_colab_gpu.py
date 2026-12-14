@@ -146,13 +146,28 @@ def train_ncf_gpu(db_path: Path, artifacts_dir: Path, epochs: int = 35, patience
     print(f"Thiết bị huấn luyện: {device}")
 
     conn = sqlite3.connect(db_path)
-    rows = conn.execute("SELECT user_id, movie_id, rating FROM ratings").fetchall()
+    rows = conn.execute("SELECT user_id, movie_id, rating, updated_at FROM ratings").fetchall()
     conn.close()
 
     user_ids = sorted({r[0] for r in rows})
     movie_ids = sorted({r[1] for r in rows})
     u2i = {u: i for i, u in enumerate(user_ids)}
     m2i = {m: i for i, m in enumerate(movie_ids)}
+
+    import datetime
+    now_utc = datetime.datetime.utcnow()
+
+    def _decay_w(ts_str) -> float:
+        if not ts_str:
+            return 1.0
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                dt = datetime.datetime.strptime(str(ts_str)[:19], fmt)
+                days = max(0.0, (now_utc - dt).total_seconds() / 86400.0)
+                return max(0.25, math.exp(-math.log(2.0) / 30.0 * days))
+            except ValueError:
+                continue
+        return 1.0
 
     shuffled = list(rows)
     random.Random(42).shuffle(shuffled)
@@ -163,7 +178,8 @@ def train_ncf_gpu(db_path: Path, artifacts_dir: Path, epochs: int = 35, patience
         u_arr = torch.tensor([u2i[r[0]] for r in data_rows], dtype=torch.long)
         m_arr = torch.tensor([m2i[r[1]] for r in data_rows], dtype=torch.long)
         y_arr = torch.tensor([r[2] for r in data_rows], dtype=torch.float32)
-        return DataLoader(TensorDataset(u_arr, m_arr, y_arr), batch_size=bs, shuffle=shuf)
+        w_arr = torch.tensor([_decay_w(r[3]) for r in data_rows], dtype=torch.float32)
+        return DataLoader(TensorDataset(u_arr, m_arr, y_arr, w_arr), batch_size=bs, shuffle=shuf)
 
     tr_loader = _to_loader(train_rows, 256, True)
     va_loader = _to_loader(val_rows, 256, False)
@@ -178,20 +194,21 @@ def train_ncf_gpu(db_path: Path, artifacts_dir: Path, epochs: int = 35, patience
     for epoch in range(1, epochs + 1):
         model.train()
         total_loss = 0.0
-        for bu, bm, by in tr_loader:
-            bu, bm, by = bu.to(device), bm.to(device), by.to(device)
+        for bu, bm, by, bw in tr_loader:
+            bu, bm, by, bw = bu.to(device), bm.to(device), by.to(device), bw.to(device)
             optimizer.zero_grad()
             pred = model(bu, bm)
-            loss = loss_fn(pred, by)
+            # Time-Decay Weighted MSE Loss: tương tác gần đây có trọng số học cao hơn
+            loss = torch.mean(bw * (pred - by) ** 2)
             loss.backward()
             optimizer.step()
-            total_loss += loss.item() * len(by)
+            total_loss += float(torch.sum((pred - by) ** 2).item())
         tr_rmse = float(np.sqrt(total_loss / len(train_rows)))
 
         model.eval()
         va_loss = 0.0
         with torch.no_grad():
-            for bu, bm, by in va_loader:
+            for bu, bm, by, _ in va_loader:
                 bu, bm, by = bu.to(device), bm.to(device), by.to(device)
                 va_loss += loss_fn(model(bu, bm), by).item() * len(by)
         va_rmse = float(np.sqrt(va_loss / len(val_rows)))

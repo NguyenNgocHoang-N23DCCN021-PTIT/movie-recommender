@@ -132,20 +132,60 @@ def main():
             assert len(chat["recommended_movies"]) >= 3
             print("8. RAG CHATBOT:", chat["mode"], [m["title_vi"] for m in chat["recommended_movies"][:3]])
 
-            # 9. Benchmark 6 models
+            # 9. Continual Learning v3.0 Checks (Time-Decay, review_bounce, Bandit Exploration, Context, MLOps)
+            from app.ml.continual_learning import compute_time_decay_weight
+            import datetime
+            w_now = compute_time_decay_weight(datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"))
+            w_30d = compute_time_decay_weight((datetime.datetime.utcnow() - datetime.timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"))
+            assert w_now > 0.98 and 0.45 <= w_30d <= 0.55, f"Time-decay unexpected: {w_now}, {w_30d}"
+
+            # Check Bandit Exploration slots & Time Context on personalized recommendations
+            rec_cl = client.get(f"/api/recommend/personalized/{created_uid}?top_k=12").json()
+            explore_items = [x for x in rec_cl["items"] if x.get("is_exploration")]
+            assert len(explore_items) == 2, f"Expected 2 Bandit exploration slots, got {len(explore_items)}"
+            assert rec_cl["learning_telemetry"]["time_context"]["slot"] in {"weekday_day", "weekday_evening", "late_night", "weekend"}
+
+            # Simulate: User opens top recommended movie -> opens AI Review -> clicks X to close (review_bounce!)
+            target_mid = rec_cl["items"][0]["movie"]["id"]
+            client.post("/api/interactions/event", json={"user_id": created_uid, "movie_id": target_mid, "event_type": "view_detail", "dwell_seconds": 12.0})
+            client.post("/api/interactions/event", json={"user_id": created_uid, "movie_id": target_mid, "event_type": "ai_review_viewed", "dwell_seconds": 18.0})
+            rb = client.post("/api/interactions/event", json={"user_id": created_uid, "movie_id": target_mid, "event_type": "review_bounce", "dwell_seconds": 22.0}).json()
+            assert rb["weight"] == -0.65
+
+            lp = client.get(f"/api/interactions/learning-profile/{created_uid}").json()
+            assert lp["review_bounce_count"] == 1
+            assert len(lp["bandit_arms"]) > 0
+
+            # After review_bounce, top #1 movie should be demoted out of #1 spot!
+            rec_after_bounce = client.get(f"/api/recommend/personalized/{created_uid}?top_k=12").json()
+            assert len(rec_after_bounce["items"]) >= 12
+            assert rec_after_bounce["items"][0]["movie"]["id"] != target_mid, "Bounced movie was not demoted from #1!"
+            print(
+                f"9. CONTINUAL LEARNING: time_decay(30d)={w_30d:.2f} | exploration_slots={len(explore_items)} "
+                f"| review_bounce demoted movie #{target_mid} cleanly!"
+            )
+
+            # Check MLOps model versions
+            mv = client.get("/api/analytics/model-versions").json()
+            assert len(mv["versions"]) >= 1
+            print("10. MLOPS VERSIONS:", mv["versions"][0]["version_tag"], mv["versions"][0]["status"])
+
+            # 11. Benchmark 6 models
             bm = client.get("/api/analytics/benchmark").json()
-            print("9. BENCHMARK:", bm["dataset_summary"])
+            print("11. BENCHMARK:", bm["dataset_summary"])
             for m in bm["models"]:
                 print(
                     f"   {m['model']:32s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
                     f"| R@10={m['recall_at_k']:.4f} | NDCG@10={m['ndcg_at_k']:.4f} | Cov={m['coverage']}%"
                 )
 
-        print("\nALL V2.0 END-TO-END CHECKS PASSED!")
+        print("\nALL V3.0 CONTINUAL LEARNING & E2E CHECKS PASSED!")
     finally:
         # Dọn dẹp tài khoản test để giữ CSDL sạch
         if created_uid is not None:
             conn = get_conn()
+            conn.execute("DELETE FROM user_events WHERE user_id = ?", (created_uid,))
+            conn.execute("DELETE FROM bandit_genre_stats WHERE user_id = ?", (created_uid,))
             conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (created_uid,))
             conn.execute("DELETE FROM users WHERE id = ?", (created_uid,))
             conn.commit()

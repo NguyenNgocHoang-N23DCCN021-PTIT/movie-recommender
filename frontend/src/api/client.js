@@ -118,7 +118,18 @@ export const api = {
       }),
     }),
 
-  // Interactions
+  // Interactions & Continual Learning
+  trackEvent: (userId, movieId, eventType, dwellSeconds = 0) =>
+    request('/interactions/event', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        movie_id: movieId,
+        event_type: eventType,
+        dwell_seconds: Number(dwellSeconds.toFixed(1)),
+      }),
+    }),
+  getLearningProfile: (userId) => request(`/interactions/learning-profile/${userId}`),
   rateMovie: (userId, movieId, rating) =>
     request('/interactions/rate', {
       method: 'POST',
@@ -130,7 +141,7 @@ export const api = {
       body: JSON.stringify({ user_id: userId, movie_id: movieId, content, rating }),
     }),
 
-  // Chatbot & Lab
+  // Chatbot & Lab / MLOps
   chat: (userId, message, history = [], geminiApiKey = null) =>
     request('/chat', {
       method: 'POST',
@@ -142,6 +153,9 @@ export const api = {
       }),
     }),
   getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),
+  getModelVersions: () => request('/analytics/model-versions'),
+  retrainChampionChallenger: () =>
+    request('/analytics/retrain-champion-challenger', { method: 'POST' }),
   testSentiment: (text) =>
     request('/analytics/test-sentiment', {
       method: 'POST',
