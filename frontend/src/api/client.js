@@ -108,6 +108,15 @@ export const api = {
   },
   getGenres: () => request('/movies/genres'),
   getMovieDetail: (movieId, userId) => request(`/movies/${movieId}?user_id=${userId}`),
+  getMovieAIReview: (movieId, userId, perspective = 'both', geminiApiKey = null) =>
+    request(`/movies/${movieId}/ai-review`, {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        perspective,
+        gemini_api_key: geminiApiKey || undefined,
+      }),
+    }),
 
   // Interactions
   rateMovie: (userId, movieId, rating) =>

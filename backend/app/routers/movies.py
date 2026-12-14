@@ -1,9 +1,10 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
-from app.database import get_all_movies, get_movie_by_id, get_movie_reviews, get_user_ratings
+from app.database import get_all_movies, get_conn, get_movie_by_id, get_movie_reviews, get_user_ratings
 from app.ml.hybrid_engine import format_revenue_short
 from app.ml.vietnamese_nlp import normalize_vi, strip_accents
+from app.schemas import AIReviewRequest
 from app.state import app_state
 
 router = APIRouter(prefix="/api/movies", tags=["Movies"])
@@ -192,3 +193,36 @@ def movie_detail(movie_id: int, user_id: int = 1):
             "negative": neg_cnt,
         },
     }
+
+
+@router.post("/{movie_id}/ai-review")
+async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
+    movie = get_movie_by_id(movie_id)
+    if not movie:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bộ phim")
+
+    # Lấy thống kê đánh giá thực tế từ cộng đồng MovieLens cho bộ phim này
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT COUNT(*) AS cnt, AVG(rating) AS avg_r FROM ratings WHERE movie_id = ?",
+        (movie_id,),
+    ).fetchone()
+    conn.close()
+    ml_stats = {
+        "count": int(row["cnt"] or 0) if row else 0,
+        "avg_rating": round(float(row["avg_r"]), 2) if row and row["avg_r"] is not None else None,
+    }
+
+    community_reviews = get_movie_reviews(movie_id, limit=10)
+    pred_svd = app_state.engine.svd.predict(payload.user_id, movie_id)
+    pred_ncf = app_state.engine.ncf.predict(payload.user_id, movie_id)
+    predicted_score = round(0.7 * pred_svd + 0.3 * pred_ncf, 2)
+
+    return await app_state.chatbot.generate_dual_movie_review(
+        movie=movie,
+        perspective=payload.perspective,
+        ml_stats=ml_stats,
+        community_reviews=community_reviews,
+        user_predicted_score=predicted_score,
+        override_gemini_key=payload.gemini_api_key,
+    )

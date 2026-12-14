@@ -1,5 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { X, Star, Sparkles, Send, ThumbsUp, ThumbsDown, Minus, Clock, Globe, User, BrainCircuit } from 'lucide-react';
+import {
+  X,
+  Star,
+  Sparkles,
+  Send,
+  ThumbsUp,
+  ThumbsDown,
+  Minus,
+  Clock,
+  Globe,
+  User,
+  BrainCircuit,
+  Award,
+  Users,
+  Bot,
+} from 'lucide-react';
 import { api } from '../api/client';
 import PosterImage from './PosterImage';
 
@@ -11,10 +26,18 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
   const [submitting, setSubmitting] = useState(false);
   const [lastSentiment, setLastSentiment] = useState(null);
 
+  // AI Dual-Perspective Review state
+  const [aiPerspective, setAiPerspective] = useState('both'); // 'both' | 'critic' | 'audience'
+  const [aiReview, setAiReview] = useState(null);
+  const [aiReviewLoading, setAiReviewLoading] = useState(false);
+  const [aiReviewError, setAiReviewError] = useState('');
+
   useEffect(() => {
     if (!movieId) return;
     setLoading(true);
     setLastSentiment(null);
+    setAiReview(null);
+    setAiReviewError('');
     api
       .getMovieDetail(movieId, userId)
       .then((data) => {
@@ -25,6 +48,21 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
   }, [movieId, userId]);
 
   if (!movieId) return null;
+
+  const handleGenerateAIReview = async (targetPerspective = aiPerspective) => {
+    setAiPerspective(targetPerspective);
+    setAiReviewLoading(true);
+    setAiReviewError('');
+    try {
+      const savedGeminiKey = localStorage.getItem('cinemind_gemini_key') || null;
+      const res = await api.getMovieAIReview(movieId, userId, targetPerspective, savedGeminiKey);
+      setAiReview(res);
+    } catch (err) {
+      setAiReviewError(err.message || 'Không tạo được bài AI review lúc này.');
+    } finally {
+      setAiReviewLoading(false);
+    }
+  };
 
   const handleQuickRate = async (star) => {
     setSelectedStar(star);
@@ -174,6 +212,181 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* AI Dual-Perspective Review Panel (Expert Critic + Everyday Audience/User) */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-violet-500/10 via-[#151828] to-rose-500/10 border border-violet-500/25 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-extrabold text-white flex items-center gap-2 text-base">
+                    <Bot className="w-5 h-5 text-violet-400" />
+                    AI Review Phim (2 Góc nhìn: Chuyên gia & Người xem)
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Chọn góc nhìn bạn muốn AI phân tích không spoil dựa trên Metascore, Rotten Tomatoes, Oscar, Doanh thu & đánh giá thật từ khán giả.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={aiReviewLoading}
+                  onClick={() => handleGenerateAIReview(aiPerspective)}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 disabled:opacity-50 text-xs sm:text-sm font-bold text-white shadow-lg shadow-violet-600/25 inline-flex items-center justify-center gap-1.5 shrink-0 transition"
+                >
+                  <Sparkles className={`w-4 h-4 ${aiReviewLoading ? 'animate-spin' : ''}`} />
+                  {aiReviewLoading ? 'AI đang phân tích...' : aiReview ? 'Tạo lại AI Review' : 'Nhờ AI Review phim này'}
+                </button>
+              </div>
+
+              {/* Perspective Switcher Pills */}
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: 'both', label: '⚡ So sánh cả 2 góc nhìn' },
+                  { id: 'critic', label: '🎓 Góc nhìn Chuyên gia phê bình' },
+                  { id: 'audience', label: '🍿 Góc nhìn Người xem (User)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={aiReviewLoading}
+                    onClick={() => {
+                      setAiPerspective(opt.id);
+                      if (aiReview) handleGenerateAIReview(opt.id);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                      aiPerspective === opt.id
+                        ? 'bg-violet-600 border-violet-400 text-white shadow'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {aiReviewError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200">
+                  {aiReviewError}
+                </div>
+              )}
+
+              {aiReview && (
+                <div className="space-y-3">
+                  <div
+                    className={`grid grid-cols-1 ${
+                      aiReview.critic_review && aiReview.audience_review ? 'md:grid-cols-2' : ''
+                    } gap-4`}
+                  >
+                    {/* Critic Perspective Card */}
+                    {aiReview.critic_review && (
+                      <div className="p-4 rounded-2xl bg-[#0e111b]/90 border border-emerald-500/30 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0">
+                              <Award className="w-4 h-4 text-emerald-400" />
+                            </div>
+                            <div>
+                              <div className="text-xs font-extrabold text-emerald-300">
+                                {aiReview.critic_review.persona}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {aiReview.critic_review.score_label}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <h4 className="font-bold text-sm text-white leading-snug">
+                          “{aiReview.critic_review.headline}”
+                        </h4>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {aiReview.critic_review.analysis}
+                        </p>
+
+                        {aiReview.critic_review.strengths?.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[11px] font-bold text-emerald-400 uppercase">Điểm sáng chuyên môn</div>
+                            <ul className="space-y-1 text-xs text-slate-300">
+                              {aiReview.critic_review.strengths.map((s, idx) => (
+                                <li key={idx} className="flex items-start gap-1.5">
+                                  <span className="text-emerald-400">✓</span>
+                                  <span>{s}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {aiReview.critic_review.caveats?.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[11px] font-bold text-amber-400 uppercase">Lưu ý khách quan</div>
+                            <ul className="space-y-1 text-xs text-slate-400">
+                              {aiReview.critic_review.caveats.map((c, idx) => (
+                                <li key={idx} className="flex items-start gap-1.5">
+                                  <span className="text-amber-400">•</span>
+                                  <span>{c}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        <div className="pt-2.5 border-t border-white/10 text-xs text-emerald-200 font-medium">
+                          <strong>Kết luận chuyên gia:</strong> {aiReview.critic_review.verdict}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Audience / Everyday User Perspective Card */}
+                    {aiReview.audience_review && (
+                      <div className="p-4 rounded-2xl bg-[#0e111b]/90 border border-amber-500/30 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
+                              <Users className="w-4 h-4 text-amber-400" />
+                            </div>
+                            <div>
+                              <div className="text-xs font-extrabold text-amber-300">
+                                {aiReview.audience_review.persona}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {aiReview.audience_review.score_label}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <h4 className="font-bold text-sm text-white leading-snug">
+                          “{aiReview.audience_review.headline}”
+                        </h4>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {aiReview.audience_review.analysis}
+                        </p>
+
+                        <div className="space-y-2 text-xs">
+                          <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/5">
+                            <span className="text-amber-300 font-bold">🎯 Hợp với ai: </span>
+                            <span className="text-slate-300">{aiReview.audience_review.who_should_watch}</span>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/5">
+                            <span className="text-rose-300 font-bold">🍿 Không khí xem lý tưởng: </span>
+                            <span className="text-slate-300">{aiReview.audience_review.watch_vibe}</span>
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-white/10 text-xs text-amber-200 font-medium">
+                          <strong>Chốt từ góc nhìn người xem:</strong> {aiReview.audience_review.verdict}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>Engine: {aiReview.mode}</span>
+                    {aiReview.llm_note && <span className="text-amber-400/80">{aiReview.llm_note}</span>}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Interactive Rating + Vietnamese Review Sentiment Box */}
