@@ -107,6 +107,9 @@ def fetch_movielens_and_tmdb(output_dir: Path, limit: int = 500):
                 "backdrop_url": f"https://image.tmdb.org/t/p/w1280{d['backdrop_path']}" if d.get("backdrop_path") else "",
                 "vote_average": round(float(d.get("vote_average") or 7.0), 1),
                 "popularity": round(float(d.get("popularity") or 50.0), 1),
+                "revenue": int(d.get("revenue") or 0),
+                "budget": int(d.get("budget") or 0),
+                "vote_count": int(d.get("vote_count") or 0),
             }
             enriched.append(item)
             newly_fetched += 1

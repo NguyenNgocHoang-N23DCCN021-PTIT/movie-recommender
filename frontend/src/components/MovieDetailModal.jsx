@@ -116,6 +116,14 @@ export default function MovieDetailModal({ movieId, recContext, userId, onClose,
                       🍅 {movie.rotten_tomatoes}%
                     </span>
                   )}
+                  {movie.revenue_formatted && (
+                    <span
+                      className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 font-extrabold text-xs"
+                      title="Doanh thu phòng vé toàn cầu (Box Office)"
+                    >
+                      💰 Doanh thu {movie.revenue_formatted}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-4 h-4 text-slate-400" /> {movie.runtime} phút
                   </span>

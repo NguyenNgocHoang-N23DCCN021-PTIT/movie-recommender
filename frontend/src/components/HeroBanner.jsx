@@ -32,16 +32,29 @@ export default function HeroBanner({ featuredItem, profileStage, adaptiveWeights
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
               {movie.title_vi}
             </h1>
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-slate-300">
+            <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-slate-300">
               <span className="inline-flex items-center gap-1 text-amber-400 font-bold">
                 <Star className="w-4 h-4 fill-amber-400" /> {movie.vote_average}
               </span>
+              {movie.metascore != null && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold">
+                  MC {movie.metascore}
+                </span>
+              )}
+              {movie.rotten_tomatoes != null && (
+                <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-bold">
+                  🍅 {movie.rotten_tomatoes}%
+                </span>
+              )}
+              {movie.revenue > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-extrabold">
+                  💰 {movie.revenue >= 1_000_000_000 ? `$${(movie.revenue / 1_000_000_000).toFixed(2)}B` : `$${Math.round(movie.revenue / 1_000_000)}M`}
+                </span>
+              )}
               <span>•</span>
               <span>{movie.year}</span>
               <span>•</span>
               <span>{movie.runtime} phút</span>
-              <span>•</span>
-              <span>{movie.country}</span>
               <span>•</span>
               <span className="text-slate-400">Đạo diễn: {movie.director}</span>
             </div>

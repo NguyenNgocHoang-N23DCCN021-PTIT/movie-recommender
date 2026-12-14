@@ -83,10 +83,20 @@ def run_benchmark(
         pop_sum[m] += r
         pop_cnt[m] += 1
     global_mean = float(np.mean([r for _, _, r in train_ratings])) if train_ratings else 3.5
-    pop_score = {
-        mid: (pop_sum[mid] + global_mean * 5) / (pop_cnt[mid] + 5)
-        for mid in all_movie_ids
-    }
+
+    def _quality_prior(mid: int) -> float:
+        base_pop = (pop_sum[mid] + global_mean * 5) / (pop_cnt[mid] + 5)
+        m = movie_by_id.get(mid, {})
+        critic_vals = []
+        if m.get("metascore") is not None:
+            critic_vals.append(float(m["metascore"]) / 20.0)
+        if m.get("rotten_tomatoes") is not None:
+            critic_vals.append(float(m["rotten_tomatoes"]) / 20.0)
+        if critic_vals:
+            return float(np.clip(0.75 * base_pop + 0.25 * float(np.mean(critic_vals)), 1.0, 5.0))
+        return float(base_pop)
+
+    pop_score = {mid: _quality_prior(mid) for mid in all_movie_ids}
 
     # Hàm dự đoán cho từng mô hình
     def eval_model(name: str, model_type: str, predict_user_fn) -> dict:

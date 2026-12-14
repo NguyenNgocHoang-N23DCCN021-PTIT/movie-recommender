@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import analytics, chat, interactions, movies, recommend
+from app.routers import analytics, auth, chat, interactions, movies, recommend
 from app.state import app_state
 
 
@@ -16,7 +16,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="CineMind AI — Hệ thống Gợi ý Phim Thông minh (ML + Vietnamese NLP + LLM RAG)",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -28,6 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(movies.router)
 app.include_router(recommend.router)
 app.include_router(interactions.router)

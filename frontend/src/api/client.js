@@ -1,47 +1,115 @@
 const BASE = '/api';
+const TOKEN_KEY = 'cinemind_auth_token';
+
+export function getStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function setStoredToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
 
 async function request(path, options = {}) {
+  const token = getStoredToken();
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-Auth-Token': token } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   });
   if (!res.ok) {
-    const err = await res.text();
-    throw new Error(err || `HTTP ${res.status}`);
+    let msg = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      msg = data.detail || JSON.stringify(data);
+    } catch {
+      msg = (await res.text()) || msg;
+    }
+    throw new Error(msg);
   }
   return res.json();
 }
 
 export const api = {
+  // Auth
+  getMe: () => request('/auth/me'),
+  register: (username, password, displayName) =>
+    request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, display_name: displayName }),
+    }),
+  login: (username, password) =>
+    request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  demoLogin: (userId) => request(`/auth/demo/${userId}`, { method: 'POST' }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+
+  // Recommendations & Constraints
   getUsers: () => request('/recommend/users'),
-  getPersonalized: (userId, topK = 12) => request(`/recommend/personalized/${userId}?top_k=${topK}`),
+  getPersonalized: (userId, topK = 12) => request(`/recommend/personalized/${userId}?top_k=${Math.max(10, topK)}`),
   moodSearch: (query, userId, topK = 12) =>
     request('/recommend/mood-search', {
       method: 'POST',
-      body: JSON.stringify({ query, user_id: userId, top_k: topK }),
+      body: JSON.stringify({ query, user_id: userId, top_k: Math.max(10, topK) }),
     }),
-  saveOnboarding: (userId, preferredGenres, likedMovieIds) =>
+  saveOnboarding: (userId, { preferredGenres = [], preferredMoods = [], excludedGenres = [], likedMovieIds = [], skipped = false }) =>
     request('/recommend/onboarding', {
       method: 'POST',
       body: JSON.stringify({
         user_id: userId,
         preferred_genres: preferredGenres,
+        preferred_moods: preferredMoods,
+        excluded_genres: excludedGenres,
         liked_movie_ids: likedMovieIds,
+        skipped,
       }),
+    }),
+  saveConstraints: (userId, { excludedGenres = [], todayMoods = [], onlyToday = true, ruleText = '' }) =>
+    request('/recommend/constraints', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        excluded_genres: excludedGenres,
+        today_moods: todayMoods,
+        only_today: onlyToday,
+        rule_text: ruleText,
+      }),
+    }),
+  applyNaturalConstraint: (userId, ruleText) =>
+    request('/recommend/constraints/natural', {
+      method: 'POST',
+      body: JSON.stringify({ user_id: userId, rule_text: ruleText }),
+    }),
+  clearConstraints: (userId) =>
+    request(`/recommend/constraints/clear/${userId}`, { method: 'POST' }),
+  dismissMovie: (userId, movieId, reason = 'Không quan tâm') =>
+    request('/recommend/dismiss', {
+      method: 'POST',
+      body: JSON.stringify({ user_id: userId, movie_id: movieId, reason }),
     }),
   resetUser: (userId) =>
     request(`/recommend/reset-user/${userId}`, { method: 'POST' }),
 
+  // Movies & Top Charts
+  getRankings: (topN = 12) => request(`/movies/rankings?top_n=${topN}`),
   getMovies: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.genre) qs.set('genre', params.genre);
     if (params.country) qs.set('country', params.country);
     if (params.q) qs.set('q', params.q);
+    if (params.sort) qs.set('sort', params.sort);
+    if (params.limit) qs.set('limit', String(params.limit));
     return request(`/movies?${qs.toString()}`);
   },
   getGenres: () => request('/movies/genres'),
   getMovieDetail: (movieId, userId) => request(`/movies/${movieId}?user_id=${userId}`),
 
+  // Interactions
   rateMovie: (userId, movieId, rating) =>
     request('/interactions/rate', {
       method: 'POST',
@@ -53,6 +121,7 @@ export const api = {
       body: JSON.stringify({ user_id: userId, movie_id: movieId, content, rating }),
     }),
 
+  // Chatbot & Lab
   chat: (userId, message, history = [], geminiApiKey = null) =>
     request('/chat', {
       method: 'POST',
@@ -63,7 +132,6 @@ export const api = {
         gemini_api_key: geminiApiKey || undefined,
       }),
     }),
-
   getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),
   testSentiment: (text) =>
     request('/analytics/test-sentiment', {

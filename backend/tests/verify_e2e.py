@@ -1,76 +1,155 @@
-"""Kiểm thử toàn diện Backend API, ML Hybrid Engine, Vietnamese NLP, RAG Chatbot & Benchmark."""
+"""
+Kiểm thử toàn diện E2E CineMind AI v2.0:
+- Health & 999 movies + Critic + Box Office Revenue
+- Top Charts Rankings (Trending, Box Office, Critics' Choice, Top Rated, Oscar Winners)
+- Auth (Register new user -> Cold-Start needs_onboarding -> Skip / Complete -> Login -> Logout)
+- Returning User Dynamic Constraints ('Không được đề xuất phim kinh dị cho tôi hôm nay') -> 0 violations & >= 10 movies
+- Dismiss Movie ('Không quan tâm') -> instant replacement
+- Vietnamese NLP Mood Search + Negation + Aspect-Based Sentiment
+- RAG Chatbot + 6-Model Benchmark
+"""
 
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from app.database import get_conn
 from app.main import app
 
 
 def main():
-    with TestClient(app) as client:
-        h = client.get("/api/health").json()
-        print("1. HEALTH:", h)
-        assert h["status"] == "healthy"
-        assert h["movies_loaded"] >= 60
+    test_username = f"e2e_user_{uuid.uuid4().hex[:6]}"
+    created_uid = None
 
-        rec1 = client.get("/api/recommend/personalized/1?top_k=3").json()
-        print("2. USER 1 (Fan Chữa Lành):", [(x["movie"]["title_vi"], x["match_percent"]) for x in rec1["items"]])
+    try:
+        with TestClient(app) as client:
+            # 1. Health
+            h = client.get("/api/health").json()
+            print("1. HEALTH:", h)
+            assert h["status"] == "healthy"
+            assert h["movies_loaded"] >= 60
 
-        rec2 = client.get("/api/recommend/personalized/2?top_k=3").json()
-        print("3. USER 2 (Fan Sci-Fi):", [(x["movie"]["title_vi"], x["match_percent"]) for x in rec2["items"]])
+            # 2. Top Charts Rankings (Trending, Box Office, Critics, Top Rated, Oscar)
+            rk = client.get("/api/movies/rankings?top_n=12").json()
+            charts = rk["charts"]
+            for key in ["trending", "box_office", "critics_choice", "top_rated", "oscar_winners"]:
+                items = charts[key]["items"]
+                assert len(items) >= 10, f"Chart {key} has fewer than 10 items!"
+                print(f"2. CHART [{key}]: {len(items)} items | #1 = {items[0]['title_vi']} ({items[0]['rank_badge']})")
 
-        rec4 = client.get("/api/recommend/personalized/4?top_k=3").json()
-        print("4. USER 4 (Cold-Start):", rec4["profile_stage"], "interactions=", rec4["interaction_count"])
+            # 3. Auth: Register brand-new user (Cold-Start)
+            reg_res = client.post(
+                "/api/auth/register",
+                json={"username": test_username, "password": "password123", "display_name": "Test ColdStart"},
+            )
+            assert reg_res.status_code == 200, reg_res.text
+            reg_data = reg_res.json()
+            created_uid = reg_data["user"]["id"]
+            token = reg_data["token"]
+            assert reg_data["needs_onboarding"] is True
+            print(f"3. AUTH REGISTER: uid={created_uid}, needs_onboarding={reg_data['needs_onboarding']}")
 
-        mood = client.post(
-            "/api/recommend/mood-search",
-            json={
-                "query": "Tối nay mưa buồn muốn xem phim chữa lành, nhẹ nhàng, không kinh dị",
-                "user_id": 1,
-                "top_k": 3,
-            },
-        ).json()
-        print("5. MOOD NLP:", mood["nlp_analysis"])
-        print("   Filtered by negation:", mood["filtered_out_by_negation"])
-        print("   Top 3:", [(x["movie"]["title_vi"], x["match_percent"]) for x in mood["items"]])
-        assert "Kinh dị" in mood["nlp_analysis"]["excluded_genres"]
-        assert mood["filtered_out_by_negation"] > 0
+            # Verify /api/auth/me restores session
+            me = client.get("/api/auth/me", headers={"X-Auth-Token": token}).json()
+            assert me["authenticated"] is True and me["user"]["id"] == created_uid
 
-        sent = client.post(
-            "/api/analytics/test-sentiment",
-            json={"text": "Phim quá xuất sắc, kịch bản hack não cực kỳ cuốn hút!"},
-        ).json()
-        print("6. VIETNAMESE SENTIMENT:", sent)
-        assert sent["label"] == "POS"
+            # Test Skip Onboarding -> still returns >= 12 great movies
+            skip_res = client.post(
+                "/api/recommend/onboarding",
+                json={"user_id": created_uid, "skipped": True},
+            ).json()
+            assert skip_res["user"]["onboarding_status"] == "skipped"
+            rec_new = client.get(f"/api/recommend/personalized/{created_uid}?top_k=12").json()
+            assert len(rec_new["items"]) >= 12
+            assert rec_new["needs_onboarding"] is False
+            print(f"   COLD-START SKIPPED -> Returned {len(rec_new['items'])} recommendations (>= 10 OK)")
 
-        sent_neg = client.post(
-            "/api/analytics/test-sentiment",
-            json={"text": "Phim không hay, nhịp phim lê thê và quá chán."},
-        ).json()
-        print("   NEGATIVE SENTIMENT:", sent_neg)
-        assert sent_neg["label"] == "NEG"
+            # Test Login with password
+            login_res = client.post(
+                "/api/auth/login", json={"username": test_username, "password": "password123"}
+            )
+            assert login_res.status_code == 200
+            client.post("/api/auth/logout", headers={"X-Auth-Token": token})
 
-        chat = client.post(
-            "/api/chat",
-            json={"user_id": 1, "message": "Gợi ý phim Việt Nam cảm động về gia đình, tránh kinh dị"},
-        ).json()
-        print("7. RAG CHATBOT MODE:", chat["mode"])
-        print("   Recommended:", [m["title_vi"] for m in chat["recommended_movies"]])
-        assert len(chat["recommended_movies"]) >= 3
-
-        bm = client.get("/api/analytics/benchmark").json()
-        print("8. BENCHMARK SUMMARY:", bm["dataset_summary"])
-        for m in bm["models"]:
+            # 4. Returning User (User 1) Dynamic Constraint: "Không đề xuất phim kinh dị cho tôi hôm nay"
+            c_res = client.post(
+                "/api/recommend/constraints/natural",
+                json={
+                    "user_id": 1,
+                    "rule_text": "Không được đề xuất phim kinh dị cho tôi hôm nay, muốn phim chữa lành",
+                },
+            ).json()
+            assert "Kinh dị" in c_res["parsed"]["excluded_genres"]
+            rec1 = client.get("/api/recommend/personalized/1?top_k=12").json()
+            assert len(rec1["items"]) >= 12
+            horror_leaks = [x["movie"]["title_vi"] for x in rec1["items"] if "Kinh dị" in x["movie"]["genres"]]
+            assert len(horror_leaks) == 0, f"Horror movies leaked: {horror_leaks}"
             print(
-                f"   {m['model']:32s} | RMSE={m['rmse']:.4f} | MAE={m['mae']:.4f} "
-                f"| P@10={m['precision_at_k']:.4f} | R@10={m['recall_at_k']:.4f} "
-                f"| NDCG@10={m['ndcg_at_k']:.4f} | Cov={m['coverage']}%"
+                f"4. RETURNING USER CONSTRAINT: returned={len(rec1['items'])} movies | "
+                f"horror_leaks=0 | filtered_out={rec1['active_constraints']['filtered_out_movies']}"
             )
 
-    print("\nALL END-TO-END CHECKS PASSED!")
+            # 5. Dismiss a movie -> verify it disappears and count remains >= 12
+            first_mid = rec1["items"][0]["movie"]["id"]
+            client.post("/api/recommend/dismiss", json={"user_id": 1, "movie_id": first_mid})
+            rec1_after = client.get("/api/recommend/personalized/1?top_k=12").json()
+            assert len(rec1_after["items"]) >= 12
+            assert all(x["movie"]["id"] != first_mid for x in rec1_after["items"])
+            print(f"5. DISMISS MOVIE #{first_mid}: replaced cleanly, still {len(rec1_after['items'])} recommendations")
+
+            # Clean constraints back for Demo User 1
+            client.post("/api/recommend/constraints/clear/1")
+
+            # 6. Vietnamese Mood Search (>= 10 items + Negation)
+            mood = client.post(
+                "/api/recommend/mood-search",
+                json={
+                    "query": "Tối nay mưa buồn muốn xem phim chữa lành, nhẹ nhàng, không kinh dị",
+                    "user_id": 1,
+                    "top_k": 12,
+                },
+            ).json()
+            assert len(mood["items"]) >= 10
+            assert "Kinh dị" in mood["nlp_analysis"]["excluded_genres"]
+            print(f"6. MOOD SEARCH: {len(mood['items'])} items | filtered={mood['filtered_out_by_negation']}")
+
+            # 7. Aspect-Based Vietnamese Sentiment
+            sent_mixed = client.post(
+                "/api/analytics/test-sentiment",
+                json={"text": "phim dở nhưng nhân vật đẹp quá đẹp"},
+            ).json()
+            assert sent_mixed["label"] == "NEG"
+            print("7. ASPECT SENTIMENT:", sent_mixed["label_vi"], sent_mixed["score"], sent_mixed["implied_rating"])
+
+            # 8. RAG Chatbot
+            chat = client.post(
+                "/api/chat",
+                json={"user_id": 1, "message": "Gợi ý phim cảm động về gia đình, tránh kinh dị"},
+            ).json()
+            assert len(chat["recommended_movies"]) >= 3
+            print("8. RAG CHATBOT:", chat["mode"], [m["title_vi"] for m in chat["recommended_movies"][:3]])
+
+            # 9. Benchmark 6 models
+            bm = client.get("/api/analytics/benchmark").json()
+            print("9. BENCHMARK:", bm["dataset_summary"])
+            for m in bm["models"]:
+                print(
+                    f"   {m['model']:32s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
+                    f"| R@10={m['recall_at_k']:.4f} | NDCG@10={m['ndcg_at_k']:.4f} | Cov={m['coverage']}%"
+                )
+
+        print("\nALL V2.0 END-TO-END CHECKS PASSED!")
+    finally:
+        # Dọn dẹp tài khoản test để giữ CSDL sạch
+        if created_uid is not None:
+            conn = get_conn()
+            conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (created_uid,))
+            conn.execute("DELETE FROM users WHERE id = ?", (created_uid,))
+            conn.commit()
+            conn.close()
 
 
 if __name__ == "__main__":

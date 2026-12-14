@@ -53,7 +53,7 @@ GENRE_KEYWORDS: Dict[str, List[str]] = {
         "hài hước", "hài", "cười", "vui nhộn", "giải trí", "dễ thương", "lầy lội",
     ],
     "Hành động": [
-        "hành động", "đánh nhau", "võ thuật", "bắn súng", "mãn nhãn", "bom tấn", "siêu anh hùng", "điệp viên",
+        "hành động", "đánh nhau", "võ thuật", "bắn súng", "bạo lực", "mãn nhãn", "bom tấn", "siêu anh hùng", "điệp viên",
     ],
     "Kinh dị": [
         "kinh dị", "ma", "ma quái", "rùng rợn", "ám ảnh", "xác sống", "zombie", "dọa ma", "sợ hãi", "tâm linh", "máu me",

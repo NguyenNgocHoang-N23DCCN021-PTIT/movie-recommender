@@ -126,6 +126,16 @@ def load_real_dataset():
     # Xóa dữ liệu mẫu cũ để nạp sạch dữ liệu thật MovieLens + TMDB
     cur.executescript("DELETE FROM reviews; DELETE FROM ratings; DELETE FROM movies; DELETE FROM users;")
 
+    # Nạp sẵn cache chuyên gia & doanh thu nếu đã từng tải
+    critic_cache = {}
+    critic_file = EXTERNAL_DIR / "critic_scores.json"
+    if critic_file.exists():
+        critic_cache = json.loads(critic_file.read_text(encoding="utf-8"))
+    rev_cache = {}
+    rev_file = EXTERNAL_DIR / "revenue_cache.json"
+    if rev_file.exists():
+        rev_cache = json.loads(rev_file.read_text(encoding="utf-8"))
+
     # 1. Nạp danh sách phim tiếng Việt từ TMDB
     normalized_movies = []
     for m in movies_raw:
@@ -135,11 +145,18 @@ def load_real_dataset():
         if "hack não" in moods and "Hack não" not in genres and any(g in genres for g in ["Khoa học viễn tưởng", "Bí ẩn", "Giật gân"]):
             genres.append("Hack não")
 
+        cinfo = critic_cache.get(str(m["id"]), {})
+        rinfo = rev_cache.get(str(m["id"]), {})
+        pop = float(rinfo.get("popularity") or m.get("popularity") or 50.0)
+        year = int(m.get("year") or 2000)
+        vc = int(rinfo.get("vote_count") or m.get("vote_count") or 0)
+        tr_score = round(pop * 1.4 + max(0.0, (year - 1995) * 0.65) + min(30.0, vc / 800.0), 2)
+
         rec = {
             "id": int(m["id"]),
             "title_vi": m["title_vi"],
             "title_en": m["title_en"],
-            "year": int(m.get("year") or 2000),
+            "year": year,
             "runtime": int(m.get("runtime") or 110),
             "genres": genres,
             "director": m.get("director") or "Đang cập nhật",
@@ -148,17 +165,25 @@ def load_real_dataset():
             "overview_vi": overview,
             "poster_url": m.get("poster_url") or "",
             "backdrop_url": m.get("backdrop_url") or "",
-            "vote_average": float(m.get("vote_average") or 7.5),
-            "popularity": float(m.get("popularity") or 50.0),
+            "vote_average": float(rinfo.get("vote_average") or m.get("vote_average") or 7.5),
+            "popularity": pop,
             "country": "Quốc tế",
+            "metascore": cinfo.get("metascore"),
+            "rotten_tomatoes": cinfo.get("rotten_tomatoes"),
+            "awards": cinfo.get("awards", ""),
+            "revenue": int(rinfo.get("revenue") or m.get("revenue") or 0),
+            "budget": int(rinfo.get("budget") or m.get("budget") or 0),
+            "vote_count": vc,
+            "trending_score": tr_score,
         }
         normalized_movies.append(rec)
         cur.execute(
             """
             INSERT OR REPLACE INTO movies
             (id, title_vi, title_en, year, runtime, genres, director, cast_list, moods,
-             overview_vi, poster_url, backdrop_url, vote_average, popularity, country)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             overview_vi, poster_url, backdrop_url, vote_average, popularity, country,
+             metascore, rotten_tomatoes, awards, revenue, budget, vote_count, trending_score)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rec["id"],
@@ -176,14 +201,22 @@ def load_real_dataset():
                 rec["vote_average"],
                 rec["popularity"],
                 rec["country"],
+                rec["metascore"],
+                rec["rotten_tomatoes"],
+                rec["awards"],
+                rec["revenue"],
+                rec["budget"],
+                rec["vote_count"],
+                rec["trending_score"],
             ),
         )
 
     # 2. Nạp 4 Demo Users (ID 1..4) để giữ tính năng đổi hồ sơ demo mượt mà trên Web UI
     for u in DEMO_USERS:
+        status = "pending" if u["id"] == 4 else "completed"
         cur.execute(
-            "INSERT INTO users (id, username, display_name, cluster, is_demo) VALUES (?, ?, ?, ?, 1)",
-            (u["id"], u["username"], u["display_name"], u["cluster"]),
+            "INSERT INTO users (id, username, display_name, cluster, is_demo, onboarding_status) VALUES (?, ?, ?, ?, 1, ?)",
+            (u["id"], u["username"], u["display_name"], u["cluster"], status),
         )
 
     # Sinh lịch sử rating + review tiếng Việt mẫu cho 3 Demo Users đầu từ 500 phim thật (User 4 giữ Cold-Start)
