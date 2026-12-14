@@ -22,7 +22,14 @@ from torch.utils.data import DataLoader, TensorDataset
 class NeuralCF(nn.Module):
     """Kiến trúc NeuMF (Generalized Matrix Factorization + Multi-Layer Perceptron)."""
 
-    def __init__(self, num_users: int, num_items: int, mf_dim: int = 32, mlp_dims=(64, 32, 16)):
+    def __init__(
+        self,
+        num_users: int,
+        num_items: int,
+        mf_dim: int = 32,
+        mlp_dims=(64, 32, 16),
+        dropout: float = 0.2,
+    ):
         super().__init__()
         self.user_mf_emb = nn.Embedding(num_users, mf_dim)
         self.item_mf_emb = nn.Embedding(num_items, mf_dim)
@@ -35,7 +42,7 @@ class NeuralCF(nn.Module):
         for out_dim in mlp_dims[1:]:
             layers.append(nn.Linear(in_dim, out_dim))
             layers.append(nn.ReLU())
-            layers.append(nn.Dropout(0.2))
+            layers.append(nn.Dropout(dropout))
             in_dim = out_dim
         self.mlp = nn.Sequential(*layers)
         self.head = nn.Linear(mf_dim + mlp_dims[-1], 1)
