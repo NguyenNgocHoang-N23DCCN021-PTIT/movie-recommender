@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
-from app.config import settings
+from app.config import ARTIFACTS_DIR, settings
 
 
 def strip_accents(text: str) -> str:
@@ -204,12 +204,13 @@ class SentimentResult:
     score: float  # [-1.0, +1.0]
     confidence: float  # [0.0, 1.0]
     implied_rating: float  # [1.0, 5.0]
-    engine: str  # "phobert-vietnamese-sentiment" | "vietnamese-nlp-hybrid-lexicon"
+    engine: str  # "phobert-vietnamese-sentiment" | "Custom ML (Linear SVM on UIT-VSFC) + Aspect NLP" | fallback
     matched_positive: List[str] = field(default_factory=list)
     matched_negative: List[str] = field(default_factory=list)
+    ml_probabilities: Optional[Dict[str, float]] = None
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "label": self.label,
             "label_vi": self.label_vi,
             "score": round(self.score, 3),
@@ -219,6 +220,9 @@ class SentimentResult:
             "matched_positive": self.matched_positive,
             "matched_negative": self.matched_negative,
         }
+        if self.ml_probabilities is not None:
+            out["ml_probabilities"] = self.ml_probabilities
+        return out
 
 
 class VietnameseNLP:
@@ -227,8 +231,25 @@ class VietnameseNLP:
     def __init__(self):
         self._phobert_pipeline = None
         self._phobert_loaded = False
+        self._custom_ml_pipeline = None
+        self._custom_ml_name: str = ""
+        self._try_load_custom_ml()
         if settings.USE_TRANSFORMERS:
             self._try_load_phobert()
+
+    def _try_load_custom_ml(self):
+        model_path = ARTIFACTS_DIR / "vi_sentiment_ml.joblib"
+        if not model_path.exists():
+            return
+        try:
+            import joblib
+            bundle = joblib.load(model_path)
+            self._custom_ml_pipeline = bundle["pipeline"]
+            self._custom_ml_name = bundle.get("model_name", "Custom ML Classifier")
+            print(f"[VietnameseNLP] Đã nạp mô hình ML tự huấn luyện: {self._custom_ml_name} ({model_path.name})")
+        except Exception as e:
+            print(f"[VietnameseNLP] Không nạp được {model_path.name}: {e}")
+            self._custom_ml_pipeline = None
 
     def _try_load_phobert(self):
         try:
@@ -446,16 +467,51 @@ class VietnameseNLP:
                 hits += 1
 
         total_score = pos_sum - neg_sum
-        # Chuẩn hóa score về [-1, 1] bằng hàm tanh
         import math
-        norm_score = math.tanh(total_score / 1.4) if hits > 0 else 0.0
+        aspect_score = math.tanh(total_score / 1.4) if hits > 0 else 0.0
+        has_core_movie_aspect = any(
+            re.search(rf"(?<!\w){re.escape(ca)}(?!\w)", norm) for ca in CORE_ASPECTS
+        )
 
-        # Hiệu chỉnh độ tin cậy: câu vừa khen vừa chê (mixed sentiment) có độ tin cậy thấp hơn câu thuần 1 chiều
-        if hits > 0:
-            dominance = abs(pos_sum - neg_sum) / max(1e-6, pos_sum + neg_sum)
-            confidence = min(0.96, 0.48 + 0.10 * min(hits, 3) + 0.28 * dominance)
-        else:
-            confidence = 0.52
+        # Kết hợp với mô hình ML tự huấn luyện trên UIT-VSFC (nếu đã nạp vi_sentiment_ml.joblib)
+        ml_probs = None
+        engine_name = "vietnamese-nlp-hybrid-lexicon"
+        if self._custom_ml_pipeline is not None:
+            try:
+                probs = self._custom_ml_pipeline.predict_proba([norm])[0]
+                p_neg, p_neu, p_pos = float(probs[0]), float(probs[1]), float(probs[2])
+                ml_probs = {
+                    "NEG": round(p_neg, 3),
+                    "NEU": round(p_neu, 3),
+                    "POS": round(p_pos, 3),
+                }
+                ml_score = p_pos - p_neg  # [-1, +1]
+                ml_conf = max(p_neg, p_neu, p_pos)
+                engine_name = f"Custom ML ({self._custom_ml_name} · UIT-VSFC) + Aspect NLP"
+
+                if hits == 0:
+                    # Hoàn toàn dựa vào mô hình ML tự train khi câu không chứa từ trong từ điển
+                    norm_score = ml_score
+                    confidence = ml_conf
+                elif has_core_movie_aspect and pos_sum > 0 and neg_sum > 0:
+                    # Câu khen-chê pha trộn có khía cạnh phim cốt lõi (VD: 'phim dở nhưng nhân vật đẹp') -> ưu tiên Aspect
+                    norm_score = 0.30 * ml_score + 0.70 * aspect_score
+                    dominance = abs(pos_sum - neg_sum) / max(1e-6, pos_sum + neg_sum)
+                    confidence = min(0.95, 0.50 + 0.25 * ml_conf + 0.20 * dominance)
+                else:
+                    # Câu thông thường -> kết hợp mạnh mô hình ML tự huấn luyện (65%) + Aspect NLP (35%)
+                    norm_score = 0.65 * ml_score + 0.35 * aspect_score
+                    confidence = min(0.97, 0.60 * ml_conf + 0.37 * min(1.0, 0.5 + 0.15 * hits))
+            except Exception:
+                ml_probs = None
+
+        if ml_probs is None:
+            norm_score = aspect_score
+            if hits > 0:
+                dominance = abs(pos_sum - neg_sum) / max(1e-6, pos_sum + neg_sum)
+                confidence = min(0.96, 0.48 + 0.10 * min(hits, 3) + 0.28 * dominance)
+            else:
+                confidence = 0.52
 
         if norm_score >= 0.20:
             label, label_vi = "POS", "Tích cực"
@@ -472,7 +528,8 @@ class VietnameseNLP:
             score=norm_score,
             confidence=confidence,
             implied_rating=implied_rating,
-            engine="vietnamese-nlp-hybrid-lexicon",
+            engine=engine_name,
             matched_positive=list(dict.fromkeys(matched_pos))[:5],
             matched_negative=list(dict.fromkeys(matched_neg))[:5],
+            ml_probabilities=ml_probs,
         )

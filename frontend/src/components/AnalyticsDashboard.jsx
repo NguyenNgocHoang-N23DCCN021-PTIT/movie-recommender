@@ -21,6 +21,7 @@ export default function AnalyticsDashboard() {
   const [mlops, setMlops] = useState({ versions: [], pending_new_interactions: 0, auto_retrain_threshold: 10 });
   const [retraining, setRetraining] = useState(false);
   const [retrainMsg, setRetrainMsg] = useState('');
+  const [sentBenchmark, setSentBenchmark] = useState(null);
 
   // Interactive Vietnamese Sentiment & NLP Sandbox
   const [sentInput, setSentInput] = useState(
@@ -69,6 +70,7 @@ export default function AnalyticsDashboard() {
   useEffect(() => {
     loadBenchmark(false);
     loadModelVersions();
+    api.getSentimentBenchmark().then(setSentBenchmark).catch(() => {});
     api.testSentiment(sentInput).then(setSentResult);
     api.testNlpParse(parseInput).then(setParseResult);
   }, []);
@@ -257,6 +259,109 @@ export default function AnalyticsDashboard() {
         )}
       </div>
 
+      {/* Experiment 2: Vietnamese Sentiment Classification Benchmark (UIT-VSFC) */}
+      {sentBenchmark?.available && (
+        <div className="glass-panel rounded-3xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <MessageSquareHeart className="w-5 h-5 text-emerald-400" />
+                Thực nghiệm 2: Phân loại Cảm xúc Tiếng Việt (UIT-VSFC — 3 nhãn gốc)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {sentBenchmark.dataset.name} ({sentBenchmark.dataset.train_samples.toLocaleString()} Train · {sentBenchmark.dataset.val_samples.toLocaleString()} Val · {sentBenchmark.dataset.test_samples.toLocaleString()} Test) — {sentBenchmark.dataset.label_conversion}
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold shrink-0">
+              Model đang dùng: {sentBenchmark.selected_model}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
+                  <th className="py-2.5 pr-4">Mô hình phân loại (Dual Vietnamese TF-IDF)</th>
+                  <th className="py-2.5 px-3 text-right">Accuracy ↑</th>
+                  <th className="py-2.5 px-3 text-right">Precision (W) ↑</th>
+                  <th className="py-2.5 px-3 text-right">Recall (W) ↑</th>
+                  <th className="py-2.5 px-3 text-right">F1-Score (W) ↑</th>
+                  <th className="py-2.5 pl-3 text-right">F1 (Macro) ↑</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {sentBenchmark.models.map((m) => {
+                  const isBest = m.model === sentBenchmark.selected_model;
+                  return (
+                    <tr
+                      key={m.model}
+                      className={isBest ? 'bg-emerald-500/10 font-bold text-white' : 'text-slate-200 hover:bg-white/[0.03]'}
+                    >
+                      <td className="py-3 pr-4 flex items-center gap-2">
+                        {isBest && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+                        <span>{m.model}</span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-emerald-300">{(m.accuracy * 100).toFixed(2)}%</td>
+                      <td className="py-3 px-3 text-right font-mono text-sky-300">{(m.precision_weighted * 100).toFixed(2)}%</td>
+                      <td className="py-3 px-3 text-right font-mono text-violet-300">{(m.recall_weighted * 100).toFixed(2)}%</td>
+                      <td className="py-3 px-3 text-right font-mono text-amber-300">{(m.f1_weighted * 100).toFixed(2)}%</td>
+                      <td className="py-3 pl-3 text-right font-mono text-slate-300">{(m.f1_macro * 100).toFixed(2)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 3x3 Confusion Matrix of the selected winning model */}
+          {(() => {
+            const best = sentBenchmark.models.find((x) => x.model === sentBenchmark.selected_model);
+            if (!best?.confusion_matrix) return null;
+            const labels = ['NEG (Tiêu cực)', 'NEU (Trung lập)', 'POS (Tích cực)'];
+            return (
+              <div className="pt-3 border-t border-white/10 space-y-2">
+                <div className="text-xs font-bold text-slate-300">
+                  Ma trận nhầm lẫn (Confusion Matrix — Tập Test {sentBenchmark.dataset.test_samples.toLocaleString()} mẫu của {best.model})
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full max-w-xl text-center border-collapse text-xs">
+                    <thead>
+                      <tr className="text-slate-400 text-[11px]">
+                        <th className="p-2 text-left">Thực tế \ Dự đoán</th>
+                        {labels.map((l) => (
+                          <th key={l} className="p-2">{l}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {best.confusion_matrix.map((row, ri) => (
+                        <tr key={ri} className="border-t border-white/5">
+                          <td className="p-2 text-left font-bold text-slate-300">{labels[ri]}</td>
+                          {row.map((val, ci) => (
+                            <td
+                              key={ci}
+                              className={`p-2 font-mono font-bold rounded ${
+                                ri === ci
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : val > 50
+                                  ? 'bg-rose-500/15 text-rose-300'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {val}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Interactive Vietnamese NLP Playgrounds */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Sentiment Analyzer Sandbox */}
@@ -303,6 +408,27 @@ export default function AnalyticsDashboard() {
                   {sentResult.score} → {sentResult.implied_rating}★
                 </span>
               </div>
+              {sentResult.ml_probabilities && (
+                <div className="pt-2 border-t border-white/10 space-y-1">
+                  <div className="text-[11px] text-slate-400">
+                    Xác suất 3 lớp từ mô hình ML tự huấn luyện ({sentResult.engine}):
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30">
+                      <div className="text-[10px] text-rose-300">Tiêu cực (NEG)</div>
+                      <div className="font-mono font-bold text-white">{(sentResult.ml_probabilities.NEG * 100).toFixed(1)}%</div>
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-slate-500/15 border border-slate-500/30">
+                      <div className="text-[10px] text-slate-300">Trung lập (NEU)</div>
+                      <div className="font-mono font-bold text-white">{(sentResult.ml_probabilities.NEU * 100).toFixed(1)}%</div>
+                    </div>
+                    <div className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30">
+                      <div className="text-[10px] text-emerald-300">Tích cực (POS)</div>
+                      <div className="font-mono font-bold text-white">{(sentResult.ml_probabilities.POS * 100).toFixed(1)}%</div>
+                    </div>
+                  </div>
+                </div>
+              )}
               {sentResult.matched_positive?.length > 0 && (
                 <div>
                   <span className="text-emerald-400 font-semibold">Từ khóa tích cực: </span>

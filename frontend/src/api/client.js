@@ -153,6 +153,7 @@ export const api = {
       }),
     }),
   getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),
+  getSentimentBenchmark: () => request('/analytics/sentiment-benchmark'),
   getModelVersions: () => request('/analytics/model-versions'),
   retrainChampionChallenger: () =>
     request('/analytics/retrain-champion-challenger', { method: 'POST' }),

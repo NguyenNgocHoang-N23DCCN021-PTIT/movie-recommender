@@ -1,6 +1,7 @@
+import json
 from fastapi import APIRouter
 
-from app.config import settings
+from app.config import ARTIFACTS_DIR, settings
 from app.database import get_model_versions
 from app.schemas import MoodSearchRequest, SentimentTestRequest
 from app.state import app_state
@@ -11,13 +12,18 @@ router = APIRouter(prefix="/api/analytics", tags=["ML & NLP Lab"])
 @router.get("/benchmark")
 def get_benchmark(refresh: bool = False):
     data = app_state.get_benchmark(force_refresh=refresh)
+    sentiment_engine = (
+        settings.PHOBERT_SENTIMENT_MODEL
+        if app_state.engine.nlp._phobert_loaded
+        else (
+            f"Custom ML ({app_state.engine.nlp._custom_ml_name} · UIT-VSFC) + Aspect NLP"
+            if app_state.engine.nlp._custom_ml_pipeline is not None
+            else "Vietnamese Aspect-Based Sentiment (Fallback)"
+        )
+    )
     data["active_engines"] = {
         "semantic_embedding": app_state.engine.semantic.engine_name,
-        "sentiment_nlp": (
-            settings.PHOBERT_SENTIMENT_MODEL
-            if app_state.engine.nlp._phobert_loaded
-            else "Vietnamese Aspect-Based Sentiment (Negation & Intensifier Aware)"
-        ),
+        "sentiment_nlp": sentiment_engine,
         "collaborative": f"Ensemble: {app_state.engine.ncf.engine_name} + Mean-Centered SVD",
         "llm_chatbot": (
             f"Gemini ({settings.GEMINI_MODEL})"
@@ -25,6 +31,17 @@ def get_benchmark(refresh: bool = False):
             else (f"OpenAI ({settings.OPENAI_MODEL})" if settings.OPENAI_API_KEY else "Local RAG Grounded Mode (Sẵn sàng cắm Gemini/OpenAI Key)")
         ),
     }
+    return data
+
+
+@router.get("/sentiment-benchmark")
+def get_sentiment_benchmark():
+    """Trả về kết quả Thực nghiệm 2: Phân loại Cảm xúc Tiếng Việt (UIT-VSFC: Accuracy, Precision, Recall, F1, Confusion Matrix)."""
+    metrics_path = ARTIFACTS_DIR / "vi_sentiment_metrics.json"
+    if not metrics_path.exists():
+        return {"available": False, "message": "Chưa chạy sentiment_trainer.py"}
+    data = json.loads(metrics_path.read_text(encoding="utf-8"))
+    data["available"] = True
     return data
 
 
