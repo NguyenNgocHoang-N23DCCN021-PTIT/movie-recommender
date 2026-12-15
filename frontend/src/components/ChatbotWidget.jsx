@@ -9,7 +9,7 @@ const QUICK_CHATS = [
   'Gợi ý phim Việt Nam hay về gia đình để xem cuối tuần',
 ];
 
-export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) {
+export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, onProfileSynced }) {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
@@ -80,10 +80,14 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
           llmNote: res.llm_note,
           nlp: res.nlp_analysis,
           filteredOut: res.filtered_out_by_negation,
+          profileUpdated: res.profile_updated,
           suggestedReplies: res.suggested_replies || [],
           movies: res.recommended_movies || [],
         },
       ]);
+      if (res.profile_updated && onProfileSynced) {
+        onProfileSynced(res.synced_signals);
+      }
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -207,6 +211,12 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
                 <div className="mt-2 pt-2 border-t border-white/10 text-[11px] text-rose-300 flex items-center gap-1">
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                   NLP đã loại trừ: {msg.nlp.excluded_genres.join(', ')} ({msg.filteredOut} phim)
+                </div>
+              )}
+
+              {msg.profileUpdated && (
+                <div className="mt-1.5 text-[11px] text-emerald-300 font-medium">
+                  🔄 Đã đồng bộ gu từ cuộc chat sang Model 2 (Trang chủ Web đã cập nhật!)
                 </div>
               )}
 

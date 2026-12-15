@@ -758,6 +758,17 @@ def get_user_events(user_id: int, limit: int = 80) -> List[dict]:
     return out
 
 
+def get_all_user_events(limit: int = 25000) -> List[Tuple[int, int, str, float]]:
+    """Lấy toàn bộ hành vi đa kênh (Web + Chat + Review) để huấn luyện Model 2 (Multi-Behavior LightGCN)."""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT user_id, movie_id, event_type, weight FROM user_events WHERE movie_id > 0 ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    conn.close()
+    return [(int(r["user_id"]), int(r["movie_id"]), str(r["event_type"]), float(r["weight"])) for r in rows]
+
+
 def update_bandit_genre_arm(user_id: int, genres: List[str], delta_alpha: float = 0.0, delta_beta: float = 0.0):
     if not genres or (delta_alpha == 0.0 and delta_beta == 0.0):
         return

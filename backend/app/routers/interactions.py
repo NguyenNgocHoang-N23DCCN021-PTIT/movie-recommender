@@ -134,8 +134,10 @@ def rate_movie(payload: RatingRequest):
 
 
 @router.post("/review")
-def submit_review(payload: ReviewRequest):
-    sent = app_state.engine.nlp.analyze_sentiment(payload.content).to_dict()
+async def submit_review(payload: ReviewRequest):
+    # Model 1 (Qwen2.5-3B Multi-Task qua Ollama) phân tích cảm xúc tiếng Việt trực tiếp; fallback nếu Ollama tắt
+    llm_sent = await app_state.chatbot.classify_sentiment_with_llm(payload.content)
+    sent = llm_sent if llm_sent is not None else app_state.engine.nlp.analyze_sentiment(payload.content).to_dict()
     effective_rating = payload.rating if payload.rating is not None else sent["implied_rating"]
     upsert_rating(payload.user_id, payload.movie_id, effective_rating)
 
@@ -155,5 +157,5 @@ def submit_review(payload: ReviewRequest):
         "review": saved_review,
         "sentiment_analysis": sent,
         "mlops": tracked["mlops"],
-        "message": "Đã phân tích cảm xúc tiếng Việt, cập nhật Bandit và tinh chỉnh hồ sơ gợi ý!",
+        "message": "Model 1 đã phân tích cảm xúc & đồng bộ sang Model 2 cập nhật gợi ý!",
     }

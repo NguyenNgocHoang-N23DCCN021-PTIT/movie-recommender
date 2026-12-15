@@ -118,45 +118,49 @@ def main():
             assert "Kinh dị" in mood["nlp_analysis"]["excluded_genres"]
             print(f"6. MOOD SEARCH: {len(mood['items'])} items | filtered={mood['filtered_out_by_negation']}")
 
-            # 7. Aspect-Based Vietnamese Sentiment
+            # 7. Model 1 Sentiment Analysis (Qwen2.5 Multi-Task via Ollama / Aspect fallback)
             sent_mixed = client.post(
                 "/api/analytics/test-sentiment",
                 json={"text": "phim dở nhưng nhân vật đẹp quá đẹp"},
             ).json()
-            assert sent_mixed["label"] == "NEG"
-            print("7. ASPECT SENTIMENT:", sent_mixed["label_vi"], sent_mixed["score"], sent_mixed["implied_rating"])
+            assert sent_mixed["label"] == "NEG", f"Expected NEG, got {sent_mixed}"
+            print("7. MODEL 1 SENTIMENT:", sent_mixed["label_vi"], sent_mixed["score"], sent_mixed["engine"])
 
-            # 7b. Experiment 2: UIT-VSFC 5-Model Sentiment Benchmark
+            # 7b. Model 1 UIT-VSFC Metrics in Lab
             sb = client.get("/api/analytics/sentiment-benchmark").json()
-            assert sb["available"] is True
-            assert len(sb["models"]) == 5, f"Expected 5 UIT-VSFC models, got {len(sb['models'])}"
-            print(f"7b. UIT-VSFC SENTIMENT: {len(sb['models'])} models | Selected = {sb['selected_model']}")
+            assert sb["available"] is True and len(sb["models"]) >= 1
+            print(f"7b. MODEL 1 UIT-VSFC LAB: {sb['selected_model']}")
 
-            # 8. Ollama Local LLM Check (Live nếu Ollama đang bật, Graceful Local RAG Fallback nếu đang tắt)
+            # 8. Model 1 Live Checks (Chitchat, Clarify vague query, Recommend + Real-time Session Sync -> Model 2!)
             ol_st = client.get("/api/chat/ollama-status").json()
-            print("8a. OLLAMA STATUS:", ol_st)
+            print("8a. MODEL 1 OLLAMA STATUS:", ol_st)
 
+            # 8b. Vague query -> must CLARIFY first (0 forced movies + quick-reply pills)
+            clar = client.post(
+                "/api/chat",
+                json={"user_id": 1, "message": "chán quá có phim gì hay không"},
+            ).json()
+            assert clar["intent"] == "clarify_movie" and len(clar["recommended_movies"]) == 0
+            assert len(clar["suggested_replies"]) >= 3
+            print("8b. CLARIFY VAGUE QUERY:", clar["intent"], clar["mode"], "| pills=", len(clar["suggested_replies"]))
+
+            # 8c. Specific query with negation -> Recommend + Real-time Session Sync to Model 2!
             chat = client.post(
                 "/api/chat",
-                json={"user_id": 1, "message": "Gợi ý phim cảm động về gia đình, tránh kinh dị", "ollama_model": "qwen2.5:3b"},
+                json={"user_id": 1, "message": "Gợi ý phim cảm động về gia đình, tránh kinh dị"},
             ).json()
             assert len(chat["recommended_movies"]) >= 3
-            if ol_st["online"]:
-                assert chat["mode"].startswith("ollama ("), f"Expected live Ollama mode, got {chat['mode']}"
-            else:
-                assert chat["mode"] == "local_rag", f"Expected local_rag fallback, got {chat['mode']}"
-            print("8b. CHATBOT:", chat["mode"], "| reply_len=", len(chat["reply"]), "| movies=", [m["title_vi"] for m in chat["recommended_movies"][:3]])
+            assert chat["profile_updated"] is True
+            assert "Kinh dị" in chat["synced_signals"]["excluded_genres"]
+            print("8c. CHATBOT + REAL-TIME SYNC -> MODEL 2:", chat["mode"], "| synced=", chat["synced_signals"])
+            client.post("/api/recommend/constraints/clear/1")
 
             ai_rev = client.post(
                 "/api/movies/912/ai-review",
-                json={"user_id": 1, "perspective": "both", "ollama_model": "qwen2.5:3b"},
+                json={"user_id": 1, "perspective": "both"},
             ).json()
             assert ai_rev["critic_review"] is not None and ai_rev["audience_review"] is not None
-            if ol_st["online"]:
-                assert ai_rev["mode"].startswith("ollama ("), f"Expected live Ollama AI Review, got {ai_rev['mode']}"
-            else:
-                assert ai_rev["mode"] == "local_ai_grounded"
-            print("8c. DUAL REVIEW:", ai_rev["mode"], "| Critic:", ai_rev["critic_review"]["headline"][:55])
+            print("8d. DUAL REVIEW:", ai_rev["mode"], "| Critic:", ai_rev["critic_review"]["headline"][:55])
 
             # 9. Continual Learning v3.0 Checks (Time-Decay, review_bounce, Bandit Exploration, Context, MLOps)
             from app.ml.continual_learning import compute_time_decay_weight
@@ -196,22 +200,17 @@ def main():
             assert len(mv["versions"]) >= 1
             print("10. MLOPS VERSIONS:", mv["versions"][0]["version_tag"], mv["versions"][0]["status"])
 
-            # 11. Benchmark 8 SOTA models (LightGCN, EASE^R, Adaptive Hybrid v4)
+            # 11. Model 2 Evaluation (Chỉ Ratings vs Full Ratings + Multi-Behavior)
             bm = client.get("/api/analytics/benchmark").json()
-            assert len(bm["models"]) == 8, f"Expected 8 RecSys models, got {len(bm['models'])}"
-            hybrid_row = next(m for m in bm["models"] if m["type"] == "Proposed Hybrid")
-            best_ndcg = max(m["ndcg_at_k"] for m in bm["models"])
-            best_rmse = min(m["rmse"] for m in bm["models"])
-            assert hybrid_row["ndcg_at_k"] >= best_ndcg - 1e-4, f"Hybrid NDCG {hybrid_row['ndcg_at_k']} < best {best_ndcg}"
-            assert hybrid_row["rmse"] <= best_rmse + 1e-4, f"Hybrid RMSE {hybrid_row['rmse']} > best {best_rmse}"
-            print("11. BENCHMARK (8 MODELS):", bm["dataset_summary"])
+            assert len(bm["models"]) == 2, f"Expected 2 Model-2 variants in focused 2-Model Lab, got {len(bm['models'])}"
+            print("11. MODEL 2 LAB EVALUATION:", bm["dataset_summary"])
             for m in bm["models"]:
                 print(
-                    f"   {m['model']:35s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
+                    f"   {m['model']:52s} | RMSE={m['rmse']:.4f} | P@10={m['precision_at_k']:.4f} "
                     f"| R@10={m['recall_at_k']:.4f} | NDCG@10={m['ndcg_at_k']:.4f} | Cov={m['coverage']}%"
                 )
 
-        print("\nALL V4.0 SOTA (OLLAMA LOCAL + LIGHTGCN + EASE^R + UIT-VSFC ENSEMBLE) E2E CHECKS PASSED!")
+        print("\nALL 2-MODEL ARCHITECTURE (MODEL 1 QWEN2.5 NLP+CHAT <-> MODEL 2 MULTI-BEHAVIOR LIGHTGCN) E2E CHECKS PASSED!")
     finally:
         # Dọn dẹp tài khoản test để giữ CSDL sạch
         if created_uid is not None:

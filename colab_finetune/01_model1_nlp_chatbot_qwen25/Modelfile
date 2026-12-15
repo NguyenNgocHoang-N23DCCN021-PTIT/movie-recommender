@@ -1,0 +1,14 @@
+# Cấu hình nạp Model 1 (Qwen2.5-3B Multi-Task QLoRA của CineMind AI) vào Ollama Local
+# Sau khi tải file `cinemind-model1-q4_k_m.gguf` từ Google Colab về thư mục này, chạy:
+#     cd colab_finetune\01_model1_nlp_chatbot_qwen25
+#     ollama create cinemind-model1 -f Modelfile
+# Sau đó chọn `cinemind-model1` ngay trong cài đặt ⚙️ của khung Chatbot trên Web!
+
+FROM ./cinemind-model1-q4_k_m.gguf
+
+PARAMETER temperature 0.6
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 4096
+
+SYSTEM """Bạn là Model 1 của CineMind AI — chuyên gia xử lý ngôn ngữ tiếng Việt, phân loại cảm xúc bình luận phim (NEG/NEU/POS), tư vấn điện ảnh chủ động (hỏi lại khi người dùng nói chung chung), và viết AI Review 2 góc nhìn không spoil."""

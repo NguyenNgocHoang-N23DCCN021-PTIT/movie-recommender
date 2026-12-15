@@ -263,7 +263,7 @@ export default function App() {
                     Đề xuất Cá nhân hóa cho {currentUser?.display_name?.split('(')[0]?.trim() || 'bạn'} ({recData?.items?.length || 0} phim)
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Adaptive Hybrid AI (NeuMF + SVD + NLP Tiếng Việt + Chuyên gia + Doanh thu) • Luôn đảm bảo ≥ 10 phim
+                    Model 2 · Multi-Behavior LightGCN (Ratings + Hành vi Web/Chat/Review) • Đồng bộ tức thời với Model 1 (Chatbot) • Luôn ≥ 10 phim
                   </p>
                 </div>
 
@@ -452,7 +452,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center text-xs text-slate-500">
-        CineMind AI — Đồ án Cuối kỳ Hệ thống Thông minh • Hybrid ML (NeuMF + SVD) • Vietnamese NLP • Critics & Box Office • RAG LLM Chatbot
+        CineMind AI — Kiến trúc 2 Mô hình Khép kín • Model 1: Qwen2.5 Multi-Task NLP &amp; Chatbot (Ollama) ⇄ Model 2: Multi-Behavior LightGCN RecSys
       </footer>
 
       {!chatOpen && (
@@ -506,6 +506,17 @@ export default function App() {
         onOpenMovie={(mid) => {
           setDetailMovieId(mid);
           setDetailRecContext(null);
+        }}
+        onProfileSynced={(signals) => {
+          loadRecommendations(activeUserId, recCount);
+          setLearningRefreshKey((k) => k + 1);
+          const parts = [];
+          if (signals?.included_genres?.length) parts.push(`thích ${signals.included_genres.join(', ')}`);
+          if (signals?.excluded_genres?.length) parts.push(`tránh ${signals.excluded_genres.join(', ')}`);
+          if (signals?.moods?.length) parts.push(`tâm trạng ${signals.moods.join(', ')}`);
+          showToast(
+            `🔄 Model 1 đã đồng bộ gu (${parts.join(' · ') || 'phiên chat'}) sang Model 2 — trang chủ đã cập nhật!`
+          );
         }}
       />
 
