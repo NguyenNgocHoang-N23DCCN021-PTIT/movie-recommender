@@ -475,9 +475,14 @@ class LightGCNRecommender:
         self.rank_matrix: np.ndarray | None = None
 
     def try_load_pytorch_artifact(self, artifact_path: Optional[Path] = None) -> bool:
-        """Tự động nạp trọng số LightGCN đã train trên Google Colab GPU nếu có file `lightgcn_pytorch.pt`."""
-        path = artifact_path or (ARTIFACTS_DIR / "lightgcn_pytorch.pt")
-        if not path.exists():
+        """Tự động nạp trọng số Multi-Behavior LightGCN đã train trên Google Colab GPU."""
+        candidates = [
+            artifact_path,
+            ARTIFACTS_DIR / "multibehavior_lightgcn.pt",
+            ARTIFACTS_DIR / "lightgcn_pytorch.pt",
+        ]
+        path = next((p for p in candidates if p is not None and p.exists()), None)
+        if path is None:
             return False
         try:
             import torch
@@ -496,11 +501,11 @@ class LightGCNRecommender:
                 mat = self.global_mean + b_u[:, None] + b_i[None, :] + (U_f @ I_f.T)
                 self.pred_matrix = np.clip(mat, 1.0, 5.0).astype(np.float32)
                 self.rating_matrix = self.pred_matrix
-                self.engine_name = f"PyTorch LightGCN (Loaded: {path.name})"
-                print(f"[LightGCN] Đã nạp embedding đồ thị GPU từ {path}")
+                self.engine_name = f"Model 2: Multi-Behavior LightGCN GPU ({path.name})"
+                print(f"[Model 2 · LightGCN] Đã nạp embedding đồ thị đa hành vi từ {path}")
                 return True
         except Exception as e:
-            print(f"[LightGCN] Không nạp được {path.name} ({e}) -> huấn luyện LightGCN SciPy.")
+            print(f"[Model 2 · LightGCN] Không nạp được {path.name} ({e}) -> huấn luyện Multi-Behavior LightGCN.")
         return False
 
     def _build_norm_adj(
@@ -526,25 +531,51 @@ class LightGCNRecommender:
         out /= float(self.n_layers + 1)
         return out
 
-    def fit(self, ratings: List[Tuple[int, int, float]], all_movie_ids: List[int], seed: int = 42, use_artifact: bool = True):
+    def fit(
+        self,
+        ratings: List[Tuple[int, int, float]],
+        all_movie_ids: List[int],
+        seed: int = 42,
+        use_artifact: bool = True,
+        behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
+    ):
         if not ratings:
             return
         self.global_mean = float(np.mean([r[2] for r in ratings]))
         if use_artifact and self.try_load_pytorch_artifact():
             return
 
-        self.engine_name = f"LightGCN-{self.n_layers}L (GNN · SIGIR 2020)"
+        # Hợp nhất Rating + Hành vi đa kênh (Web + Chatbot + Review Sentiment) vào tập giám sát đồ thị
+        combined_ratings: List[Tuple[int, int, float]] = list(ratings)
+        n_beh_used = 0
+        if behavior_events:
+            seen_pairs = {(u, m) for u, m, _ in ratings}
+            for uid, mid, ev_type, weight in behavior_events:
+                if mid <= 0:
+                    continue
+                # Quy đổi trọng số hành vi [-1.8, +2.0] sang tín hiệu giả-rating [1.5, 4.8] trên đồ thị đa hành vi
+                implied_r = float(np.clip(3.2 + weight * 0.9, 1.4, 4.8))
+                if (uid, mid) not in seen_pairs:
+                    combined_ratings.append((uid, mid, implied_r))
+                    seen_pairs.add((uid, mid))
+                    n_beh_used += 1
+
+        self.engine_name = (
+            f"Model 2: Multi-Behavior LightGCN-{self.n_layers}L (Ratings + {n_beh_used} hành vi Web/Chat/Review)"
+            if n_beh_used > 0
+            else f"Model 2: Multi-Behavior LightGCN-{self.n_layers}L (SIGIR 2020)"
+        )
         rng = np.random.default_rng(seed)
 
-        user_ids = sorted({r[0] for r in ratings})
-        movie_ids = sorted(set(all_movie_ids) | {r[1] for r in ratings})
+        user_ids = sorted({r[0] for r in combined_ratings})
+        movie_ids = sorted(set(all_movie_ids) | {r[1] for r in combined_ratings})
         self.u2i = {u: i for i, u in enumerate(user_ids)}
         self.m2i = {m: i for i, m in enumerate(movie_ids)}
 
         n_u, n_m = len(user_ids), len(movie_ids)
-        u_arr = np.array([self.u2i[r[0]] for r in ratings], dtype=np.int32)
-        m_arr = np.array([self.m2i[r[1]] for r in ratings], dtype=np.int32)
-        y_arr = np.array([r[2] for r in ratings], dtype=np.float32)
+        u_arr = np.array([self.u2i[r[0]] for r in combined_ratings], dtype=np.int32)
+        m_arr = np.array([self.m2i[r[1]] for r in combined_ratings], dtype=np.int32)
+        y_arr = np.array([r[2] for r in combined_ratings], dtype=np.float32)
         self.global_mean = float(np.mean(y_arr))
 
         # Ma trận kề chuẩn hóa A_norm = D^(-1/2) A D^(-1/2)

@@ -43,14 +43,19 @@ class HybridRecommenderEngine:
         self.known_titles: List[Tuple[str, str]] = []
         self.is_fitted: bool = False
 
-    def fit(self, movies: List[dict], ratings: List[Tuple[int, int, float]]):
+    def fit(
+        self,
+        movies: List[dict],
+        ratings: List[Tuple[int, int, float]],
+        behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
+    ):
         self.movies = movies
         self.movie_by_id = {m["id"]: m for m in movies}
         self.known_titles = [(m["title_vi"], m["title_en"]) for m in movies]
 
         movie_ids = [m["id"] for m in movies]
         self.semantic.fit(movies)
-        self.lightgcn.fit(ratings, movie_ids)
+        self.lightgcn.fit(ratings, movie_ids, behavior_events=behavior_events)
         self.is_fitted = True
 
     def _popularity_score(self, movie: dict) -> float:

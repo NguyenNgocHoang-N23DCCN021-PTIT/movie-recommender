@@ -353,6 +353,61 @@ class MovieRAGChatbot:
             cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
             return cleaned
 
+    async def classify_sentiment_with_llm(
+        self,
+        text: str,
+        override_ollama_model: Optional[str] = None,
+    ) -> Optional[dict]:
+        """
+        Model 1 Multi-Task: Dùng trực tiếp Qwen2.5-3B (Ollama Local) phân loại cảm xúc tiếng Việt 3 nhãn gốc (NEG/NEU/POS).
+        Trả về dict chuẩn SentimentResult hoặc None nếu Ollama đang tắt (để fallback tức thời).
+        """
+        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
+        sys_p = (
+            "Bạn là Model 1 (Chuyên gia Phân tích Cảm xúc Tiếng Việt của CineMind AI).\n"
+            "Hãy phân loại bình luận sau vào ĐÚNG 1 trong 3 nhãn gốc: NEG (Tiêu cực), NEU (Trung lập), POS (Tích cực).\n"
+            "Lưu ý trọng số khía cạnh phim: nếu câu khen nhân vật/hình ảnh nhưng chê phim/kịch bản dở -> nhãn là NEG.\n"
+            "BẮT BUỘC trả về duy nhất JSON hợp lệ:\n"
+            '{"label": "NEG|NEU|POS", "confidence": 0.0-1.0, "score": -1.0..1.0, "reason": "giải thích 1 câu ngắn"}'
+        )
+        try:
+            raw = await self._call_ollama(
+                model=target_model,
+                system_prompt=sys_p,
+                user_prompt=f"Bình luận tiếng Việt cần phân loại: \"{text}\"",
+                history=[],
+                json_mode=True,
+            )
+            start, end = raw.find("{"), raw.rfind("}")
+            if start == -1 or end == -1:
+                return None
+            data = json.loads(raw[start : end + 1])
+            lbl = str(data.get("label", "NEU")).upper().strip()
+            if lbl not in ("NEG", "NEU", "POS"):
+                lbl = "NEU"
+            lbl_vi = {"NEG": "Tiêu cực", "NEU": "Trung lập", "POS": "Tích cực"}[lbl]
+            conf = float(max(0.5, min(0.99, float(data.get("confidence", 0.85)))))
+            default_sc = 0.75 if lbl == "POS" else (-0.75 if lbl == "NEG" else 0.0)
+            score = float(max(-1.0, min(1.0, float(data.get("score", default_sc)))))
+            if lbl == "NEG" and score > 0:
+                score = -abs(score)
+            elif lbl == "POS" and score < 0:
+                score = abs(score)
+            implied = round(max(1.0, min(5.0, 3.0 + score * 2.0)), 2)
+            return {
+                "label": lbl,
+                "label_vi": lbl_vi,
+                "score": round(score, 3),
+                "confidence": round(conf, 3),
+                "implied_rating": implied,
+                "engine": f"Model 1: Ollama Local ({target_model})",
+                "reason": str(data.get("reason", "")),
+                "matched_positive": [],
+                "matched_negative": [],
+            }
+        except Exception:
+            return None
+
     @staticmethod
     def _generate_local_rag_reply(
         user_name: str,
