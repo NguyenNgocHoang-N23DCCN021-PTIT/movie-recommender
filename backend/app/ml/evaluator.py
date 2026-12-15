@@ -15,6 +15,7 @@ import numpy as np
 
 from app.ml.collaborative import LightGCNRecommender
 from app.ml.embeddings import SemanticMovieIndex
+from app.ml.learned_ranker import RankingContext, hybrid_blend_scores, make_context_factory, train_reranker_with_stacking
 
 
 def _ndcg_at_k(recommended: List[int], relevant: set, k: int = 10) -> float:
@@ -32,6 +33,7 @@ def run_benchmark(
     k: int = 10,
     seed: int = 42,
     behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
+    include_reranker: bool = True,
 ) -> dict:
     rng = random.Random(seed)
     all_movie_ids = [m["id"] for m in movies]
@@ -100,7 +102,7 @@ def run_benchmark(
 
     pop_score = {mid: _quality_prior(mid) for mid in all_movie_ids}
 
-    def eval_model(name: str, model_type: str, predict_user_fn) -> dict:
+    def eval_model(name: str, model_type: str, predict_user_fn, rank_user_fn=None) -> dict:
         sq_errs, abs_errs, precs, recs, ndcgs = [], [], [], [], []
         recommended_catalog = set()
 
@@ -116,7 +118,8 @@ def run_benchmark(
             relevant = {mid for mid, r in test_items if r >= 3.5}
             if not relevant:
                 continue
-            candidates = [(mid, preds_map.get(mid, global_mean)) for mid in all_movie_ids if mid not in tr_seen]
+            rank_map = rank_user_fn(u) if rank_user_fn is not None else preds_map
+            candidates = [(mid, rank_map.get(mid, global_mean)) for mid in all_movie_ids if mid not in tr_seen]
             candidates.sort(key=lambda x: -x[1])
             top_ids = [mid for mid, _ in candidates[:k]]
             recommended_catalog.update(top_ids)
@@ -147,25 +150,24 @@ def run_benchmark(
         for u in test_by_user
     }
 
+    def _hybrid_blend(n_inter: int, sc: Dict[int, float], gr: Dict[int, float], gk: Dict[int, float]) -> Dict[int, float]:
+        return hybrid_blend_scores(all_movie_ids, n_inter, sc, gr, gk, pop_score, global_mean)
+
+    full_cache: Dict[int, Dict[int, float]] = {}
+
     def model2_full_pred(u: int) -> Dict[int, float]:
-        n_inter = len(train_by_user.get(u, []))
-        cf_w = min(0.90, 0.55 + 0.022 * n_inter)
-        sem_w = max(0.08, 0.98 - cf_w)
-        pop_w = max(0.02, 1.0 - cf_w - sem_w)
-        sc = sem_cache[u]
-        gr = gcn_rat_cache[u]
-        gk = gcn_rank_cache[u]
-        sem_vals = list(sc.values())
-        sem_mean = float(np.mean(sem_vals)) if sem_vals else global_mean
-        out = {}
-        for mid in all_movie_ids:
-            sem_v = sc.get(mid, pop_score[mid])
-            base = cf_w * gr.get(mid, global_mean) + sem_w * sem_v + pop_w * pop_score[mid]
-            rank_adj = 0.54 * gk.get(mid, 0.0) + 0.08 * (sem_v - sem_mean)
-            out[mid] = float(np.clip(base + rank_adj, 1.0, 5.0))
-        return out
+        if u not in full_cache:
+            full_cache[u] = _hybrid_blend(
+                len(train_by_user.get(u, [])), sem_cache[u], gcn_rat_cache[u], gcn_rank_cache[u]
+            )
+        return full_cache[u]
 
     results = [
+        eval_model(
+            "Baseline · Phổ biến + Chất lượng (không cá nhân hóa)",
+            "Baseline (Popularity)",
+            lambda u: pop_score,
+        ),
         eval_model("Model 2 · LightGCN (Chỉ Ratings)", "Model 2 (Ratings Only)", lambda u: gcn_only_cache[u]),
         eval_model(
             "Model 2 · Multi-Behavior LightGCN (Full: Ratings + Web/Chat/Review)",
@@ -173,6 +175,41 @@ def run_benchmark(
             model2_full_pred,
         ),
     ]
+
+    reranker_info: Optional[dict] = None
+    if include_reranker:
+        def _gcn_builder(tr_ratings):
+            gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+            gcn.fit(tr_ratings, all_movie_ids, seed=seed, use_artifact=False, behavior_events=safe_behaviors)
+            return gcn
+
+        _base_factory = make_context_factory(movies, semantic, pop_score, _gcn_builder)
+        ranker, reranker_info = train_reranker_with_stacking(movies, train_by_user, _base_factory, seed=seed)
+        if ranker.is_fitted:
+            # Mô hình nền dùng lúc test = đúng các mô hình đã fit trên toàn bộ TRAIN ở trên
+            outer_ctx = RankingContext(
+                movie_ids=all_movie_ids,
+                movie_genres={m["id"]: list(m.get("genres") or []) for m in movies},
+                train_by_user=train_by_user,
+                gcn_rating=lambda uid: gcn_rat_cache.get(uid, {}),
+                gcn_rank=lambda uid: gcn_rank_cache.get(uid, {}),
+                semantic=lambda uid: sem_cache.get(uid, {}),
+                quality_prior=pop_score,
+                hybrid_blend=model2_full_pred,
+            )
+
+            def _rerank(u: int) -> Dict[int, float]:
+                seen = {m for m, _ in train_by_user.get(u, [])}
+                return ranker.score(outer_ctx, u, [m for m in all_movie_ids if m not in seen])
+
+            results.append(
+                eval_model(
+                    "Model 2 · Full + Learned Re-Ranker (Gradient Boosting LTR)",
+                    "Model 2 (Full + LTR)",
+                    model2_full_pred,
+                    rank_user_fn=_rerank,
+                )
+            )
 
     return {
         "k": k,
@@ -186,4 +223,5 @@ def run_benchmark(
             "split_strategy": "Per-user 80/20 Hold-out",
         },
         "models": results,
+        "reranker": reranker_info,
     }

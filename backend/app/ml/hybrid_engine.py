@@ -12,6 +12,7 @@ import math
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
+from app.config import settings
 from app.ml.collaborative import LightGCNRecommender
 from app.ml.continual_learning import (
     build_sequential_transitions,
@@ -21,6 +22,13 @@ from app.ml.continual_learning import (
     select_exploration_candidates,
 )
 from app.ml.embeddings import SemanticMovieIndex
+from app.ml.learned_ranker import (
+    LearnedReRanker,
+    RankingContext,
+    make_context_factory,
+    percentile_scores,
+    train_reranker_with_stacking,
+)
 from app.ml.vietnamese_nlp import ParsedQuery, VietnameseNLP
 
 
@@ -45,6 +53,12 @@ class HybridRecommenderEngine:
         self.known_titles: List[Tuple[str, str]] = []
         self.is_fitted: bool = False
 
+        # Learned Re-Ranker (LTR): học cách trộn LightGCN + Ngữ nghĩa + Chất lượng từ dữ liệu
+        self.enable_reranker: bool = settings.ENABLE_LEARNED_RERANKER
+        self.reranker: Optional[LearnedReRanker] = None
+        self.reranker_ctx: Optional[RankingContext] = None
+        self.reranker_info: Optional[dict] = None
+
     def fit(
         self,
         movies: List[dict],
@@ -58,7 +72,45 @@ class HybridRecommenderEngine:
         movie_ids = [m["id"] for m in movies]
         self.semantic.fit(movies)
         self.lightgcn.fit(ratings, movie_ids, behavior_events=behavior_events)
+        self._fit_reranker(ratings, behavior_events)
         self.is_fitted = True
+
+    def _fit_reranker(
+        self,
+        ratings: List[Tuple[int, int, float]],
+        behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
+    ):
+        """Huấn luyện LTR bằng stacking trên dữ liệu hiện có; lỗi bất kỳ -> quay về công thức viết tay."""
+        self.reranker, self.reranker_ctx, self.reranker_info = None, None, None
+        if not self.enable_reranker or not ratings:
+            return
+        try:
+            from collections import defaultdict
+
+            movie_ids = [m["id"] for m in self.movies]
+            quality = {m["id"]: self._popularity_score(m) for m in self.movies}
+            by_user: Dict[int, List[Tuple[int, float]]] = defaultdict(list)
+            for u, mid, r in ratings:
+                by_user[u].append((mid, r))
+
+            def _gcn_builder(tr_ratings):
+                gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+                gcn.fit(tr_ratings, movie_ids, use_artifact=False, behavior_events=behavior_events)
+                return gcn
+
+            factory = make_context_factory(self.movies, self.semantic, quality, _gcn_builder)
+            ranker, info = train_reranker_with_stacking(self.movies, dict(by_user), factory, n_folds=2, compute_importance=False)
+            if not ranker.is_fitted:
+                return
+            # Ngữ cảnh phục vụ: mô hình nền = LightGCN chính đã fit trên toàn bộ dữ liệu
+            self.reranker_ctx = make_context_factory(self.movies, self.semantic, quality, lambda _r: self.lightgcn)(
+                ratings, dict(by_user)
+            )
+            self.reranker = ranker
+            self.reranker_info = info
+        except Exception as exc:  # pragma: no cover - an toàn khi phục vụ
+            print(f"[LearnedReRanker] Bỏ qua do lỗi: {exc}")
+            self.reranker, self.reranker_ctx, self.reranker_info = None, None, None
 
     def _popularity_score(self, movie: dict) -> float:
         """
@@ -203,6 +255,15 @@ class HybridRecommenderEngine:
         next_genre_probs: Dict[str, float] = seq_info.get("next_genre_probs", {})
         gcn_scores = self.lightgcn.predict_all(user_id)
 
+        # Learned Re-Ranker: P(thích) -> thứ hạng phần trăm -> điểm nền [1.5, 4.8]
+        ltr_scores: Dict[int, float] = {}
+        if self.reranker is not None and self.reranker_ctx is not None and n_inter > 0:
+            cand_ids = [mid for mid in self.movie_by_id if mid not in rated_map]
+            ltr_scores = {
+                mid: 1.5 + 3.3 * pct
+                for mid, pct in percentile_scores(self.reranker.score(self.reranker_ctx, user_id, cand_ids)).items()
+            }
+
         # Tính mức giảm điểm lan tỏa cho các phim quá giống phim vừa bị `review_bounce`
         bounced_movies: Dict[int, float] = temporal["bounced_movies"]
         bounce_similar_penalty: Dict[int, float] = {}
@@ -308,10 +369,12 @@ class HybridRecommenderEngine:
             if n_inter == 0 and not content_short:
                 final_score = q_score * 0.72 + genre_bonus * 1.1 + mood_bonus * 1.0 + time_bonus + seq_bonus - bounce_pen + bandit_adj
             else:
+                if mid in ltr_scores:
+                    base_score = ltr_scores[mid]
+                else:
+                    base_score = weights["cf"] * cf_score + weights["content"] * c_score + weights["quality"] * q_score
                 final_score = (
-                    weights["cf"] * cf_score
-                    + weights["content"] * c_score
-                    + weights["quality"] * q_score
+                    base_score
                     + sent_bonus
                     + genre_bonus * 0.35
                     + mood_bonus * 0.65
@@ -427,6 +490,7 @@ class HybridRecommenderEngine:
             "user_id": user_id,
             "profile_stage": weights["stage"],
             "adaptive_weights": weights,
+            "ranking_engine": "Learned Re-Ranker (Gradient Boosting LTR)" if ltr_scores else "Hybrid Weighted Blend",
             "interaction_count": n_inter,
             "active_constraints": {
                 "excluded_genres": sorted(excluded_genre_set),
