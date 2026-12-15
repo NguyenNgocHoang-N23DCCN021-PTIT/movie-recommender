@@ -46,6 +46,33 @@ class MovieRAGChatbot:
                 "error": str(e)[:120],
             }
 
+    @staticmethod
+    def _is_movie_intent(message: str, nlp_info: dict) -> bool:
+        """
+        Phân loại ý định (Intent Routing) trước khi kích hoạt RAG:
+        - Trả về True nếu câu hỏi liên quan đến tìm phim, gợi ý phim, tâm trạng xem phim, thể loại, diễn viên, đạo diễn...
+        - Trả về False nếu là trò chuyện/hỏi thăm bình thường ('xin chào', 'hiểu tôi nói gì không', 'bạn là ai', 'cảm ơn'...).
+        """
+        # Nếu NLP đã nhận diện được thể loại, tâm trạng, phủ định, quốc gia hoặc tên phim -> chắc chắn là hỏi phim
+        if (
+            nlp_info.get("included_genres")
+            or nlp_info.get("excluded_genres")
+            or nlp_info.get("moods")
+            or nlp_info.get("countries")
+            or nlp_info.get("referenced_titles")
+        ):
+            return True
+
+        low = message.lower().strip()
+        movie_triggers = [
+            "phim", "xem gì", "xem gi", "gợi ý", "goi y", "đề xuất", "de xuat",
+            "tư vấn", "tu van", "review", "đánh giá", "danh gia", "đạo diễn", "dao dien",
+            "diễn viên", "dien vien", "rạp", "oscar", "doanh thu", "metascore",
+            "rotten", "movie", "film", "netflix", "anime", "bom tấn", "tối nay xem",
+            "cuối tuần xem", "tìm giúp", "tim giup", "có bộ nào", "co bo nao",
+        ]
+        return any(kw in low for kw in movie_triggers)
+
     async def reply(
         self,
         message: str,
@@ -54,15 +81,68 @@ class MovieRAGChatbot:
         user_ratings: List[Tuple[int, float]],
         history: List[Dict[str, str]],
         override_ollama_model: Optional[str] = None,
+        extra_excluded_genres: Optional[List[str]] = None,
     ) -> dict:
-        # Bước 1 & 2: Vietnamese NLP + Hybrid Retrieval
+        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
+
+        # Bước 0: Phân tích NLP trên câu gốc của user & Phân loại Ý định (Intent Routing)
+        raw_parsed = self.engine.nlp.parse_query(message, self.engine.known_titles).to_dict()
+        is_movie_query = self._is_movie_intent(message, raw_parsed)
+
+        # Nếu là câu trò chuyện tự do (VD: 'hiểu tôi nói gì không', 'xin chào', 'bạn là ai') -> KHÔNG ép RAG gợi ý phim!
+        if not is_movie_query:
+            chat_sys = (
+                "Bạn là CineMind AI — trợ lý điện ảnh thông minh nói tiếng Việt tự nhiên, gần gũi và lịch sự.\n"
+                "Người dùng đang trò chuyện bình thường chứ CHƯA yêu cầu gợi ý phim.\n"
+                "QUY TẮC:\n"
+                "1. Trả lời TRỰC TIẾP, tự nhiên và ngắn gọn (1–3 câu) đúng vào câu người dùng vừa hỏi.\n"
+                "2. KHÔNG tự ý liệt kê danh sách phim khi người dùng chưa hỏi.\n"
+                "3. Nếu phù hợp, chỉ nhắc nhẹ 1 câu rằng bạn luôn sẵn sàng gợi ý phim hoặc review phim khi họ cần."
+            )
+            chat_user = f"Người dùng ({user_name}) vừa nói: \"{message}\""
+
+            reply_text = None
+            llm_mode = "local_rag"
+            llm_error = None
+            try:
+                reply_text = await self._call_ollama(
+                    model=target_model,
+                    system_prompt=chat_sys,
+                    user_prompt=chat_user,
+                    history=history,
+                    json_mode=False,
+                )
+                if reply_text:
+                    llm_mode = f"ollama ({target_model})"
+            except Exception as e:
+                llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng: {str(e)[:100]}"
+
+            if not reply_text:
+                reply_text = (
+                    f"Mình hiểu rõ bạn đang nói gì chứ {user_name}! Mình là CineMind AI — trợ lý điện ảnh tiếng Việt. "
+                    f"Khi nào bạn muốn tìm phim theo tâm trạng, lọc thể loại (ví dụ: không kinh dị) hay hỏi review phim thì cứ nhắn mình nhé!"
+                )
+
+            return {
+                "reply": reply_text,
+                "mode": llm_mode,
+                "llm_note": llm_error,
+                "nlp_analysis": raw_parsed,
+                "filtered_out_by_negation": 0,
+                "recommended_movies": [],
+            }
+
+        # Bước 1 & 2: Vietnamese NLP + Hybrid Retrieval (tôn trọng ràng buộc thể loại bị chặn hôm nay)
         search_res = self.engine.mood_semantic_search(
             query=message,
             user_id=user_id,
             user_ratings=user_ratings,
+            extra_excluded_genres=extra_excluded_genres,
             top_k=5,
         )
         nlp_info = search_res["nlp_analysis"]
+        if extra_excluded_genres:
+            nlp_info["excluded_genres"] = sorted(set(nlp_info.get("excluded_genres", [])) | set(extra_excluded_genres))
         retrieved = search_res["items"]
 
         # Tạo tóm tắt gu người dùng từ lịch sử
@@ -73,20 +153,21 @@ class MovieRAGChatbot:
 
         # Bước 3: Xây prompt RAG
         movies_context = "\n".join(
-            f"- [{idx+1}] {it['movie']['title_vi']} ({it['movie']['year']}, {it['movie']['country']}) | "
+            f"- {it['movie']['title_vi']} ({it['movie']['year']}, {it['movie']['country']}) | "
             f"Thể loại: {', '.join(it['movie']['genres'])} | Điểm: {it['movie']['vote_average']}/10 | "
             f"Độ khớp AI: {it['match_percent']}% | Lý do: {'; '.join(it['xai_reasons'])}. "
             f"Tóm tắt: {it['movie']['overview_vi']}"
-            for idx, it in enumerate(retrieved)
+            for it in retrieved
         )
 
         system_prompt = (
             "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, thân thiện và tinh tế.\n"
             "QUY TẮC BẮT BUỘC (RAG Grounding):\n"
-            "1. CHỈ gợi ý các bộ phim nằm trong danh sách [PHIM ĐÃ TRUY XUẤT] bên dưới, tuyệt đối không bịa phim ngoài danh sách.\n"
-            "2. Giải thích ngắn gọn, giàu cảm xúc tại sao từng bộ phim hợp với tâm trạng/yêu cầu của người dùng.\n"
-            "3. Nếu người dùng có yêu cầu phủ định (ví dụ: không kinh dị, tránh phim buồn), hãy xác nhận rõ bạn đã lọc bỏ thể loại đó.\n"
-            "4. Trình bày gọn gàng bằng tiếng Việt (khoảng 120–220 từ), dùng gạch đầu dòng cho 3–4 phim nổi bật nhất."
+            "1. Trả lời trực tiếp câu hỏi của người dùng bằng giọng điệu tự nhiên (KHÔNG copy thô các ký hiệu `[1]`, `| Thể loại: | Điểm:` từ dữ liệu).\n"
+            "2. CHỈ gợi ý các bộ phim nằm trong danh sách [PHIM ĐÃ TRUY XUẤT] bên dưới, tuyệt đối không bịa phim ngoài danh sách.\n"
+            "3. Giải thích ngắn gọn, giàu cảm xúc tại sao từng bộ phim hợp với tâm trạng/yêu cầu của người dùng.\n"
+            "4. Nếu người dùng có yêu cầu phủ định (ví dụ: không kinh dị, tránh phim buồn), hãy xác nhận rõ bạn đã lọc bỏ thể loại đó.\n"
+            "5. Trình bày gọn gàng bằng tiếng Việt (khoảng 120–200 từ), dùng gạch đầu dòng cho 3 phim nổi bật nhất."
         )
 
         user_prompt = (
@@ -99,8 +180,6 @@ class MovieRAGChatbot:
         )
 
         # Bước 4: Gọi Ollama Local LLM (100% chạy trên máy) -> Fallback Local Grounded RAG nếu Ollama đang tắt
-        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
-
         reply_text = None
         llm_mode = "local_rag"
         llm_error = None

@@ -21,18 +21,14 @@ async def chat_with_concierge(payload: ChatRequest):
     extra_excluded = user.get("excluded_genres", []) if user else []
     dismissed_ids = get_dismissed_movie_ids(payload.user_id) if user else []
 
-    # Truyền thêm ràng buộc hôm nay của user để Chatbot không gợi ý phim thuộc thể loại bị chặn
-    enriched_msg = payload.message
-    if extra_excluded and not any(g.lower() in payload.message.lower() for g in extra_excluded):
-        enriched_msg = f"{payload.message} (không {', '.join(extra_excluded)})"
-
     res = await app_state.chatbot.reply(
-        message=enriched_msg,
+        message=payload.message,
         user_id=payload.user_id,
         user_name=user_name,
         user_ratings=user_ratings,
         history=payload.history,
         override_ollama_model=payload.ollama_model,
+        extra_excluded_genres=extra_excluded,
     )
     if dismissed_ids:
         res["recommended_movies"] = [m for m in res["recommended_movies"] if m["id"] not in dismissed_ids]
