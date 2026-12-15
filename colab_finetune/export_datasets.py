@@ -320,9 +320,68 @@ def export_block3_chatbot_lora(movies: list, ml_stats: dict):
             ],
         })
 
+    # C. 120 mẫu Hội thoại chủ động hỏi thêm (Clarification SFT) khi user nhắn chung chung + Chitchat tự nhiên
+    clarify_sys = (
+        "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, tinh tế và biết lắng nghe.\n"
+        "QUY TẮC BẮT BUỘC:\n"
+        "1. Khi người dùng hỏi phim quá CHUNG CHUNG (ví dụ: 'chán quá có phim gì hay không', 'rảnh quá xem gì giờ'), "
+        "KHÔNG vội tung danh sách phim ngay. Hãy đồng cảm ngắn gọn và hỏi xem họ có muốn được tư vấn nhanh 1–2 câu "
+        "(tâm trạng, thể loại muốn xem, thể loại muốn tránh) để gợi ý chuẩn gu nhất hay muốn gợi ý luôn theo lịch sử.\n"
+        "2. Khi người dùng chỉ trò chuyện bình thường ('xin chào', 'hiểu tôi nói gì không'), trả lời trực tiếp, tự nhiên và không liệt kê phim."
+    )
+    vague_queries = [
+        "chán quá có phim gì hay không",
+        "tối nay rảnh quá không biết xem gì",
+        "gợi ý phim hay đi bạn ơi",
+        "có bộ phim nào đáng xem không",
+        "buồn chán quá kiếm phim gì coi với",
+        "cuối tuần ở nhà chẳng biết xem phim gì",
+        "tư vấn giúp mình một bộ phim với",
+        "nay mệt quá muốn bật phim gì đó xem",
+        "cho mình xin mấy bộ phim hay đi",
+        "xem phim gì bây giờ nhỉ",
+        "rảnh rỗi quá gợi ý giúp mình gì đó xem đi",
+        "hôm nay có phim nào cuốn không bạn",
+    ]
+    clarify_replies = [
+        "Nghe là biết bạn đang cần một bộ phim thật cuốn để đổi gió rồi! Để mình chọn trúng gu nhất thay vì đoán bừa, bạn có muốn mình tư vấn nhanh 1 chút trước khi gợi ý không? Bạn đang nghiêng về phim **cười xả stress**, **hành động kịch tính**, **hack não** hay **chữa lành nhẹ nhàng** — và hôm nay có thể loại nào muốn **tránh** không?",
+        "Đang chán thì chọn đúng phim hợp tâm trạng mới thấy đã nè! Bạn có muốn mình hỏi nhanh 1–2 câu để hiểu rõ gu lúc này rồi gợi ý chuẩn hơn không? Chẳng hạn bạn muốn xem thể loại gì, không khí vui vẻ hay sâu lắng, hay cứ muốn mình **gợi ý luôn theo gu sẵn có** của bạn?",
+        "Mình có rất nhiều phim hay từ bom tấn phòng vé đến phim đạt giải Oscar, nhưng để gợi ý sát ý bạn nhất, bạn có muốn được tư vấn thêm 1 chút không? Hãy cho mình biết bạn thích cảm giác gì tối nay (hài hước, hồi hộp, cảm động, viễn tưởng...) và có muốn lọc bỏ thể loại nào như kinh dị không nhé!",
+        "Hiểu cảm giác rảnh mà lướt mãi không biết xem gì luôn! Trước khi mình đề xuất danh sách, bạn có muốn mình tư vấn nhanh để lọc đúng gu không — VD bạn thích phim ngắn gọn dễ xem hay phim chiều sâu, thích điện ảnh Việt/Hàn/Mỹ, hay muốn mình chọn nhanh luôn giúp bạn?",
+    ]
+    for i in range(100):
+        q = vague_queries[i % len(vague_queries)]
+        a = clarify_replies[i % len(clarify_replies)]
+        sft_samples.append({
+            "task": "clarify_vague_query",
+            "messages": [
+                {"role": "system", "content": clarify_sys},
+                {"role": "user", "content": q},
+                {"role": "assistant", "content": a},
+            ],
+        })
+
+    chitchat_pairs = [
+        ("hiểu tôi nói gì không", "Mình hiểu rõ bạn đang nói gì chứ! Bạn cứ thoải mái trò chuyện hoặc nói gu phim hôm nay bất cứ lúc nào cần nhé."),
+        ("bạn là ai vậy", "Mình là CineMind AI — trợ lý tư vấn và review điện ảnh tiếng Việt chạy nội bộ trên máy bạn. Khi nào cần tìm phim hay cứ gọi mình!"),
+        ("xin chào", "Chào bạn! Rất vui được đồng hành cùng bạn. Hôm nay bạn muốn trò chuyện hay cần mình tư vấn một bộ phim hợp tâm trạng không?"),
+        ("cảm ơn bạn nhiều nhé", "Không có gì đâu! Chúc bạn xem phim thật vui, lúc nào cần lọc phim mới hay xem AI Review 2 góc nhìn cứ nhắn mình nhé."),
+        ("bạn có thể làm được những gì", "Mình có thể tư vấn phim tiếng Việt theo tâm trạng, lọc cứng thể loại bạn muốn tránh (như không kinh dị), và phân tích review phim theo cả 2 góc nhìn Chuyên gia & Khán giả!"),
+    ]
+    for i in range(25):
+        q, a = chitchat_pairs[i % len(chitchat_pairs)]
+        sft_samples.append({
+            "task": "chitchat",
+            "messages": [
+                {"role": "system", "content": clarify_sys},
+                {"role": "user", "content": q},
+                {"role": "assistant", "content": a},
+            ],
+        })
+
     rng.shuffle(sft_samples)
-    eval_split = sft_samples[:60]
-    train_split = sft_samples[60:]
+    eval_split = sft_samples[:75]
+    train_split = sft_samples[75:]
 
     with (out_dir / "cinemind_chat_sft.jsonl").open("w", encoding="utf-8") as f:
         for row in train_split:

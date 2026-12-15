@@ -47,31 +47,61 @@ class MovieRAGChatbot:
             }
 
     @staticmethod
-    def _is_movie_intent(message: str, nlp_info: dict) -> bool:
+    def _classify_intent(message: str, nlp_info: dict, history: List[Dict[str, str]]) -> str:
         """
-        Phân loại ý định (Intent Routing) trước khi kích hoạt RAG:
-        - Trả về True nếu câu hỏi liên quan đến tìm phim, gợi ý phim, tâm trạng xem phim, thể loại, diễn viên, đạo diễn...
-        - Trả về False nếu là trò chuyện/hỏi thăm bình thường ('xin chào', 'hiểu tôi nói gì không', 'bạn là ai', 'cảm ơn'...).
+        Phân loại ý định 3 nhánh (3-Way Intent Routing):
+        1. 'recommend_movie': User đã nêu rõ gu/tâm trạng/thể loại/quốc gia/phim tham chiếu,
+           HOẶC user yêu cầu gợi ý luôn ('gợi ý luôn đi', 'chọn đại', 'theo gu của mình').
+        2. 'clarify_movie': User hỏi tìm phim quá chung chung ('chán quá có phim gì hay không',
+           'gợi ý phim đi', 'xem gì bây giờ') -> chưa vội tung phim, hỏi thêm xem có muốn tư vấn
+           nhanh để hiểu rõ gu trước khi gợi ý không!
+        3. 'chitchat': Trò chuyện bình thường không liên quan tìm phim ('hiểu tôi nói gì không', 'xin chào'...).
         """
-        # Nếu NLP đã nhận diện được thể loại, tâm trạng, phủ định, quốc gia hoặc tên phim -> chắc chắn là hỏi phim
-        if (
+        low = message.lower().strip()
+
+        # Người dùng chủ động bảo gợi ý luôn khỏi cần hỏi thêm
+        force_recommend_triggers = [
+            "gợi ý luôn", "goi y luon", "chọn luôn", "chon luon", "tùy bạn", "tuy ban",
+            "theo gu của mình", "theo gu cua minh", "theo lịch sử", "theo lich su",
+            "khỏi hỏi", "khoi hoi", "đưa luôn", "dua luon", "chọn đại", "chon dai",
+            "cứ gợi ý", "cu goi y",
+        ]
+        if any(kw in low for kw in force_recommend_triggers):
+            return "recommend_movie"
+
+        # Kiểm tra xem user đã cung cấp thông tin đủ cụ thể chưa
+        has_specific_signal = bool(
             nlp_info.get("included_genres")
             or nlp_info.get("excluded_genres")
             or nlp_info.get("moods")
             or nlp_info.get("countries")
             or nlp_info.get("referenced_titles")
-        ):
-            return True
+        )
+        if has_specific_signal:
+            return "recommend_movie"
 
-        low = message.lower().strip()
+        # Các câu hỏi phim chung chung (vague movie queries)
         movie_triggers = [
-            "phim", "xem gì", "xem gi", "gợi ý", "goi y", "đề xuất", "de xuat",
-            "tư vấn", "tu van", "review", "đánh giá", "danh gia", "đạo diễn", "dao dien",
-            "diễn viên", "dien vien", "rạp", "oscar", "doanh thu", "metascore",
-            "rotten", "movie", "film", "netflix", "anime", "bom tấn", "tối nay xem",
-            "cuối tuần xem", "tìm giúp", "tim giup", "có bộ nào", "co bo nao",
+            "phim", "xem gì", "xem gi", "coi gì", "coi gi", "gợi ý", "goi y",
+            "đề xuất", "de xuat", "tư vấn", "tu van", "review", "đánh giá",
+            "movie", "film", "netflix", "bom tấn", "tối nay xem", "cuối tuần xem",
+            "tìm giúp", "tim giup", "có bộ nào", "co bo nao",
         ]
-        return any(kw in low for kw in movie_triggers)
+        vague_bored_triggers = [
+            "chán quá", "chan qua", "buồn chán", "buon chan", "rảnh quá", "ranh qua",
+            "không biết xem gì", "khong biet xem gi", "không có gì xem", "khong co gi xem",
+            "kiếm gì xem", "kiem gi xem", "kiếm gì coi", "kiem gi coi",
+        ]
+        asks_for_movie = any(kw in low for kw in movie_triggers) or any(kw in low for kw in vague_bored_triggers)
+        if asks_for_movie:
+            # Nếu câu có tên riêng / từ khóa cụ thể dài (VD: hỏi về đạo diễn, diễn viên, giải thưởng) -> recommend
+            deep_detail_kws = ["đạo diễn", "dao dien", "diễn viên", "dien vien", "oscar", "doanh thu", "metascore", "rotten"]
+            if any(kw in low for kw in deep_detail_kws):
+                return "recommend_movie"
+            # Còn lại là hỏi chung chung -> hỏi lại để hiểu rõ gu trước khi gợi ý!
+            return "clarify_movie"
+
+        return "chitchat"
 
     async def reply(
         self,
@@ -85,12 +115,12 @@ class MovieRAGChatbot:
     ) -> dict:
         target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
 
-        # Bước 0: Phân tích NLP trên câu gốc của user & Phân loại Ý định (Intent Routing)
+        # Bước 0: Phân tích NLP trên câu gốc của user & Phân loại Ý định 3 nhánh
         raw_parsed = self.engine.nlp.parse_query(message, self.engine.known_titles).to_dict()
-        is_movie_query = self._is_movie_intent(message, raw_parsed)
+        intent = self._classify_intent(message, raw_parsed, history)
 
-        # Nếu là câu trò chuyện tự do (VD: 'hiểu tôi nói gì không', 'xin chào', 'bạn là ai') -> KHÔNG ép RAG gợi ý phim!
-        if not is_movie_query:
+        # Nhánh A: Trò chuyện tự do (chitchat) -> trả lời trực tiếp, không ép gợi ý phim
+        if intent == "chitchat":
             chat_sys = (
                 "Bạn là CineMind AI — trợ lý điện ảnh thông minh nói tiếng Việt tự nhiên, gần gũi và lịch sự.\n"
                 "Người dùng đang trò chuyện bình thường chứ CHƯA yêu cầu gợi ý phim.\n"
@@ -120,19 +150,76 @@ class MovieRAGChatbot:
             if not reply_text:
                 reply_text = (
                     f"Mình hiểu rõ bạn đang nói gì chứ {user_name}! Mình là CineMind AI — trợ lý điện ảnh tiếng Việt. "
-                    f"Khi nào bạn muốn tìm phim theo tâm trạng, lọc thể loại (ví dụ: không kinh dị) hay hỏi review phim thì cứ nhắn mình nhé!"
+                    f"Khi nào bạn muốn tìm phim theo tâm trạng, lọc thể loại hay hỏi review phim thì cứ nhắn mình nhé!"
                 )
 
             return {
                 "reply": reply_text,
                 "mode": llm_mode,
+                "intent": intent,
                 "llm_note": llm_error,
                 "nlp_analysis": raw_parsed,
                 "filtered_out_by_negation": 0,
+                "suggested_replies": [],
                 "recommended_movies": [],
             }
 
-        # Bước 1 & 2: Vietnamese NLP + Hybrid Retrieval (tôn trọng ràng buộc thể loại bị chặn hôm nay)
+        # Nhánh B: User hỏi phim quá chung chung ('chán quá có phim gì hay không') -> Hỏi thêm để tư vấn chuẩn gu!
+        if intent == "clarify_movie":
+            clarify_sys = (
+                "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, tinh tế và biết lắng nghe.\n"
+                "Người dùng vừa hỏi tìm phim một cách CHUNG CHUNG (ví dụ: 'chán quá có phim gì hay không', 'xem gì bây giờ').\n"
+                "QUY TẮC BẮT BUỘC:\n"
+                "1. TUYỆT ĐỐI CHƯA vội liệt kê tên bất kỳ bộ phim nào lúc này.\n"
+                "2. Đồng cảm ngắn gọn với tâm trạng của người dùng (1 câu).\n"
+                "3. Hỏi rõ xem họ CÓ MUỐN được bạn tư vấn nhanh 1–2 câu để hiểu rõ gu rồi gợi ý cho chuẩn không — "
+                "gợi mở nhẹ nhàng các hướng như: muốn phim cười xả stress, hành động cuốn hút, hack não, hay chữa lành nhẹ nhàng; "
+                "và có thể loại nào muốn tránh hôm nay không (hoặc nếu lười chọn thì nói 'gợi ý luôn' để bạn đề xuất ngay theo sở thích)."
+            )
+            clarify_user = f"Người dùng ({user_name}) vừa nhắn: \"{message}\""
+
+            reply_text = None
+            llm_mode = "local_rag"
+            llm_error = None
+            try:
+                reply_text = await self._call_ollama(
+                    model=target_model,
+                    system_prompt=clarify_sys,
+                    user_prompt=clarify_user,
+                    history=history,
+                    json_mode=False,
+                )
+                if reply_text:
+                    llm_mode = f"ollama ({target_model})"
+            except Exception as e:
+                llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng: {str(e)[:100]}"
+
+            if not reply_text:
+                reply_text = (
+                    f"Nghe là thấy {user_name} đang hơi chán rồi nè! Để mình gợi ý đúng bộ phim xem vào là cuốn ngay, "
+                    f"bạn có muốn mình tư vấn nhanh 1 chút để hiểu rõ gu lúc này không?\n\n"
+                    f"• Bạn đang muốn kiểu **cười xả stress (Hài hước)**, **hành động mãn nhãn**, **hack não đấu trí**, hay **chữa lành nhẹ nhàng**?\n"
+                    f"• Hôm nay có thể loại nào bạn muốn **tránh** (ví dụ: không kinh dị, không phim buồn) không?\n\n"
+                    f"*(Hoặc nếu lười chọn, bạn cứ bấm **“Gợi ý luôn theo gu của mình”** bên dưới nhé!)*"
+                )
+
+            return {
+                "reply": reply_text,
+                "mode": llm_mode,
+                "intent": intent,
+                "llm_note": llm_error,
+                "nlp_analysis": raw_parsed,
+                "filtered_out_by_negation": 0,
+                "suggested_replies": [
+                    "Muốn xem phim hài hước, giải trí xả stress",
+                    "Muốn xem phim hành động hoặc hack não cuốn hút",
+                    "Muốn xem phim chữa lành nhẹ nhàng, không kinh dị",
+                    "Thôi gợi ý luôn theo gu của mình đi",
+                ],
+                "recommended_movies": [],
+            }
+
+        # Nhánh C ('recommend_movie'): Vietnamese NLP + Hybrid Retrieval (tôn trọng ràng buộc thể loại bị chặn hôm nay)
         search_res = self.engine.mood_semantic_search(
             query=message,
             user_id=user_id,
@@ -209,9 +296,11 @@ class MovieRAGChatbot:
         return {
             "reply": reply_text,
             "mode": llm_mode,
+            "intent": intent,
             "llm_note": llm_error,
             "nlp_analysis": nlp_info,
             "filtered_out_by_negation": search_res["filtered_out_by_negation"],
+            "suggested_replies": [],
             "recommended_movies": [
                 {
                     "id": it["movie"]["id"],
