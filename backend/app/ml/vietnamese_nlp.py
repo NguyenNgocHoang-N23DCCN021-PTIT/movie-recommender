@@ -233,8 +233,10 @@ class VietnameseNLP:
         self._phobert_loaded = False
         self._custom_ml_pipeline = None
         self._custom_ml_name: str = ""
+        self._phobert_source: str = ""
         self._try_load_custom_ml()
-        if settings.USE_TRANSFORMERS:
+        # Tự động nạp PhoBERT-v2 Fine-tuned nếu đã đặt thư mục `backend/artifacts/phobert_v2_uit_vsfc/` hoặc bật USE_TRANSFORMERS
+        if (ARTIFACTS_DIR / "phobert_v2_uit_vsfc").exists() or settings.USE_TRANSFORMERS:
             self._try_load_phobert()
 
     def _try_load_custom_ml(self):

@@ -214,10 +214,7 @@ async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
     }
 
     community_reviews = get_movie_reviews(movie_id, limit=10)
-    pred_ease = app_state.engine.ease.predict(payload.user_id, movie_id)
-    pred_gcn = app_state.engine.lightgcn.predict(payload.user_id, movie_id)
-    pred_svd = app_state.engine.svd.predict(payload.user_id, movie_id)
-    predicted_score = round(0.45 * pred_ease + 0.35 * pred_gcn + 0.20 * pred_svd, 2)
+    predicted_score = round(app_state.engine.lightgcn.predict(payload.user_id, movie_id), 2)
 
     return await app_state.chatbot.generate_dual_movie_review(
         movie=movie,

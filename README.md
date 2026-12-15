@@ -1,83 +1,58 @@
-# CineMind AI v4.0 — Hệ thống Thông minh Gợi ý Xem Phim (SOTA ML + Vietnamese NLP + Ollama Local LLM)
+# CineMind AI v5.0 — Hệ thống Thông minh Gợi ý Xem Phim (3 Khối AI Chủ Lực + Fine-tune Google Colab)
 
-Đồ án cuối kỳ môn **Hệ thống Thông minh (HTTM)**: Hệ thống gợi ý phim cá nhân hóa tự chủ 100% theo kiến trúc **Adaptive Hybrid v4.0 SOTA** kết hợp **LightGCN (GNN · SIGIR 2020)**, **EASE^R (WWW 2019)**, **Phân loại Cảm xúc Tiếng Việt (UIT-VSFC Ensemble & PhoBERT-v2)**, **Continual Learning v3.0**, và **Ollama Local LLM RAG Chatbot (không phụ thuộc Gemini/OpenAI trả phí)**.
-
----
-
-## 1. Kiến trúc hệ thống & Điểm nổi bật (v4.0 SOTA)
-
-1. **Adaptive Hybrid v4.0 Recommendation Engine (`backend/app/ml/hybrid_engine.py`, `collaborative.py`)**
-   - **EASE^R (Steck, WWW 2019)**: Closed-Form Shallow Autoencoder giải nghiệm lồi toàn cục cho xếp hạng Top-K & tái tạo điểm sao.
-   - **LightGCN (He et al., SIGIR 2020)**: Graph Neural Network 3 tầng trên đồ thị hai phía User–Item (`A_norm = D^{-1/2} A D^{-1/2}`) tối ưu BPR Pairwise Ranking + Rating Calibration (kèm `PyTorchLightGCN` cho Google Colab GPU).
-   - **Ensemble đầy đủ**: Kết hợp **EASE^R + LightGCN + Mean-Centered SVD + NeuMF + Vietnamese Semantic Embeddings (`BAAI/bge-m3` / Dual TF-IDF+LSA)**.
-   - **Continual Learning v3.0 (`continual_learning.py`)**: Time-Decay (chu kỳ bán rã 30 ngày), Implicit Feedback (`review_bounce` khi xem review rồi bấm X thoát ra), Thompson Sampling Bandit (2 slot khám phá gu mới), Time-of-Day Context và vòng lặp MLOps Champion–Challenger.
-   - **Dynamic Constraints & Cold-Start**: Đăng ký / Đăng nhập thật, Khảo sát Cold-Start 4 bước (có nút Bỏ qua), Điều chỉnh gu hôm nay (*"Không đề xuất phim kinh dị cho tôi hôm nay"*), luôn đảm bảo $\ge 10$ phim đề xuất.
-2. **Phân loại Cảm xúc Tiếng Việt chuẩn học thuật (`sentiment_trainer.py`, `vietnamese_nlp.py`)**
-   - Huấn luyện & đánh giá trực tiếp trên bộ dữ liệu chuẩn **UIT-VSFC** (11.426 Train / 1.583 Val / 3.166 Test — giữ nguyên 3 nhãn gốc `NEG / NEU / POS`, không quy đổi).
-   - **Soft-Voting Ensemble (Linear SVM + Logistic Regression + SGD Modified Huber)** trên đặc trưng kép Vietnamese TF-IDF (word 1–3 gram + char 2–5 gram) + hỗ trợ tự động nạp **`vinai/phobert-base-v2`** đã fine-tune trên Colab GPU.
-3. **Chatbot Tư vấn Phim & AI Review 2 Góc Nhìn chạy 100% nội bộ với Ollama Local LLM (`chatbot.py`)**
-   - Chạy hoàn toàn tự chủ bằng **Ollama Local** (`qwen2.5:3b` mặc định, chuyển đổi sang `qwen3.5:4b` ngay trên giao diện web), không cần API key bên ngoài, tự động fallback sang Local Grounded RAG nếu Ollama tắt.
-   - **AI Review phim 2 góc nhìn** song song: *Nhà phê bình chuyên gia* (Metascore, Rotten Tomatoes, Oscar) & *Khán giả thực tế* (MovieLens, TMDB, doanh thu).
-4. **Bảng Xếp Hạng Điện Ảnh Thực Tế (`GET /api/movies/rankings`)**
-   - **Top Trending Hiện Tại**, **Top Doanh Thu Phòng Vé Toàn Cầu**, **Top Chuyên Gia Đánh Giá Cao Nhất**, **Top Khán Giả Yêu Thích Nhất (IMDb Bayesian)**, và **Kiệt Tác Đoạt Giải Oscar** trên 999 phim tiếng Việt & 61.285 ratings thực tế.
-5. **Phòng Lab Đánh giá Thực nghiệm 8 Mô hình (`evaluator.py`, `AnalyticsDashboard.jsx`)**
-   - So sánh trực tiếp 8 mô hình RecSys (**Popularity, TF-IDF, Vietnamese Semantic, SVD, NeuMF, LightGCN, EASE^R, Adaptive Hybrid v4**) và 5 mô hình phân loại cảm xúc UIT-VSFC kèm Confusion Matrix 3×3.
+Đồ án cuối kỳ môn **Hệ thống Thông minh (HTTM)**: Hệ thống gợi ý phim cá nhân hóa tự chủ 100%, tinh gọn theo kiến trúc **3 Khối AI × 1 Mô hình Chủ lực SOTA** (mỗi khối có thư mục code + dataset + Notebook Colab riêng để fine-tune sâu):
 
 ---
 
-## 2. Hướng dẫn Cài đặt & Chạy nhanh
+## 1. Kiến trúc Tinh gọn 3 Khối AI Chủ Lực (v5.0)
 
-### Bước 1: Khởi chạy Ollama Local LLM (Tư vấn & Review Phim 100% nội bộ)
+| Khối chức năng | Mô hình chủ lực (Production) | Kỹ thuật Fine-tune (Google Colab GPU) | Thư mục Fine-tune độc lập |
+| :--- | :--- | :--- | :--- |
+| **Khối 1: Hệ gợi ý phim** | **LightGCN (GNN · SIGIR 2020)** + **Semantic `BAAI/bge-m3`** (LSA fallback trên CPU) + Thompson Sampling Bandit | Grid Search + MSE & BPR Loss (`lightgcn_pytorch.pt`) + Contrastive InfoNCE `BGE-M3` (`movie_embeddings.npy`, `movie_faiss.index`) | [`colab_finetune/01_recsys_lightgcn_bgem3/`](colab_finetune/01_recsys_lightgcn_bgem3/) |
+| **Khối 2: Cảm xúc Tiếng Việt** | **`vinai/phobert-base-v2`** *(tự nạp `backend/artifacts/phobert_v2_uit_vsfc/`, fallback ML UIT-VSFC trên CPU)* | Full Fine-tune 4 epochs (`fp16`, `lr=2e-5`) trên **UIT-VSFC** (11.426 Train / 1.583 Val / 3.166 Test — 3 nhãn gốc `NEG/NEU/POS`) | [`colab_finetune/02_sentiment_phobert_v2/`](colab_finetune/02_sentiment_phobert_v2/) |
+| **Khối 3: Chatbot & AI Review 2 góc nhìn** | **Ollama Local LLM (`qwen2.5:3b` / `cinemind-qwen`)** + RAG Grounding | **QLoRA 4-bit** (`r=16, alpha=32`) trên 500 hội thoại RAG + Review 2 góc nhìn JSON → xuất `GGUF Q4_K_M` nạp vào Ollama | [`colab_finetune/03_chatbot_qwen25_lora/`](colab_finetune/03_chatbot_qwen25_lora/) |
+
+*(Các mô hình cổ điển như Popularity, TF-IDF, SVD, NeuMF, EASE^R, Naive Bayes vẫn được giữ trong `backend/app/ml/evaluator.py` & `sentiment_trainer.py` để chạy bảng Benchmark đối chứng định lượng trong tab Phòng Lab ML & NLP).*
+
+### Các tính năng nổi bật của ứng dụng
+- **CSDL thực tế:** 999 phim tiếng Việt (TMDB `vi-VN`), 61.285 ratings MovieLens thật, điểm giới phê bình (**Metacritic Metascore, Rotten Tomatoes, giải Oscar**) và **Doanh thu phòng vé toàn cầu (Box Office USD)**.
+- **5 Bảng Xếp Hạng Điện Ảnh:** Top Trending, Top Doanh Thu Phòng Vé, Top Chuyên Gia Đánh Giá Cao Nhất, Top Khán Giả Yêu Thích (IMDb Bayesian), Kiệt Tác Đoạt Giải Oscar.
+- **Đăng nhập + Cold-Start Onboarding (có nút Bỏ qua) + Ràng buộc hôm nay:** Hiểu câu tự nhiên *"Không được đề xuất phim kinh dị cho tôi hôm nay, muốn phim chữa lành"*, luôn trả về $\ge 10$ phim đề xuất.
+- **Continual Learning v3.0:** Time-Decay 30 ngày, Implicit Feedback phạt tức thời `review_bounce` (`-0.65`) khi user đọc review rồi bấm X thoát ra, Thompson Sampling Bandit (2 slot khám phá gu mới), Time-of-Day Context, MLOps Champion–Challenger.
+- **AI Review 2 góc nhìn:** Phân tích song song góc nhìn *Nhà phê bình điện ảnh* và *Khán giả thực tế* bằng Ollama Local LLM.
+
+---
+
+## 2. Hướng dẫn Chạy Nhanh trên Máy Cá Nhân
+
+### Bước 1: Bật Ollama Local LLM
 ```powershell
 ollama pull qwen2.5:3b
 ollama serve
 ```
-*(Tùy chọn thêm `ollama pull qwen3.5:4b` để chuyển đổi trực tiếp trong phần Cài đặt của khung Chatbot).*
 
-### Bước 2: Cài đặt & chạy Backend (FastAPI + ML/NLP)
+### Bước 2: Chạy Backend (FastAPI + ML/NLP)
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m app.ml.sentiment_trainer
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Bước 3: Cài đặt & chạy Frontend (React + Vite + Tailwind CSS)
-Mở terminal thứ 2:
+### Bước 3: Chạy Frontend (React + Vite + Tailwind CSS)
 ```powershell
 cd frontend
 npm.cmd install
 npm.cmd run dev
 ```
-Truy cập ứng dụng tại: **http://localhost:5173**
+Mở trình duyệt tại: **http://localhost:5173**
 
 ---
 
-## 3. Huấn luyện Deep Learning & Transformer trên Google Colab GPU
+## 3. Fine-tune 3 Mô hình trên Google Colab GPU
 
-Mở notebook [`backend/notebooks/CineMind_AI_Colab_GPU.ipynb`](backend/notebooks/CineMind_AI_Colab_GPU.ipynb) trên Google Colab (T4 GPU):
-- Huấn luyện **PyTorch LightGCN** → `backend/artifacts/lightgcn_pytorch.pt`
-- Huấn luyện **PyTorch NeuMF** → `backend/artifacts/ncf_pytorch.pt`
-- Trích xuất **Vietnamese Dense Embeddings (`BAAI/bge-m3`)** + **FAISS Index**
-- **Fine-tune `vinai/phobert-base-v2`** trên UIT-VSFC → `backend/artifacts/phobert_v2_uit_vsfc/` (đặt vào `backend/artifacts/` và bật `USE_TRANSFORMERS=true` trong `.env` để Backend tự động nạp).
-
----
-
-## 4. Hướng dẫn Làm việc Nhóm (Git Workflow & Phân công)
-
-```powershell
-# 1. Kéo code mới nhất từ main
-git checkout main
-git pull origin main
-
-# 2. Tạo nhánh riêng cho tính năng
-git checkout -b feat/ten-thanh-vien-tinh-nang
-
-# 3. Kiểm thử trước khi tạo Pull Request
-cd backend; .\.venv\Scripts\python.exe tests/verify_e2e.py
-cd frontend; npm.cmd run build
-```
-
-- **Tuyệt đối không commit file `.env`** hay thư mục `.venv/`, `node_modules/`.
+Xem hướng dẫn chi tiết từng bước tại [`colab_finetune/README.md`](colab_finetune/README.md). Mỗi thư mục trong `colab_finetune/` đã có sẵn **dataset + code Python + Notebook `.ipynb` chạy 1-click**:
+1. `colab_finetune/01_recsys_lightgcn_bgem3/Colab_01_Finetune_LightGCN_BGEM3.ipynb`
+2. `colab_finetune/02_sentiment_phobert_v2/Colab_02_Finetune_PhoBERT_v2.ipynb`
+3. `colab_finetune/03_chatbot_qwen25_lora/Colab_03_Finetune_Qwen25_LoRA.ipynb`
