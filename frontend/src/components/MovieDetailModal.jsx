@@ -39,6 +39,8 @@ export default function MovieDetailModal({
   const [aiReview, setAiReview] = useState(null);
   const [aiReviewLoading, setAiReviewLoading] = useState(false);
   const [aiReviewError, setAiReviewError] = useState('');
+  const [aiReviewVote, setAiReviewVote] = useState(0);
+  const [aiReviewFeedbackMsg, setAiReviewFeedbackMsg] = useState('');
 
   // Implicit Feedback Refs (Theo dõi thời gian xem & phát hiện review_bounce khi bấm X thoát ra)
   const openedAtRef = useRef(Date.now());
@@ -55,6 +57,8 @@ export default function MovieDetailModal({
     setLastSentiment(null);
     setAiReview(null);
     setAiReviewError('');
+    setAiReviewVote(0);
+    setAiReviewFeedbackMsg('');
 
     // Ghi nhận hành vi ngầm mở xem chi tiết phim
     api.trackEvent(userId, movieId, 'view_detail', 0).catch(() => {});
@@ -111,6 +115,8 @@ export default function MovieDetailModal({
       const savedOllamaModel = localStorage.getItem('cinemind_ollama_model') || null;
       const res = await api.getMovieAIReview(movieId, userId, targetPerspective, savedOllamaModel);
       setAiReview(res);
+      setAiReviewVote(0);
+      setAiReviewFeedbackMsg('');
     } catch (err) {
       setAiReviewError(err.message || 'Không tạo được bài AI review lúc này.');
     } finally {
@@ -443,10 +449,62 @@ export default function MovieDetailModal({
                     )}
                   </div>
 
-                  <div className="text-[11px] text-slate-500 flex items-center justify-between">
-                    <span>Engine: {aiReview.mode}</span>
-                    {aiReview.llm_note && <span className="text-amber-400/80">{aiReview.llm_note}</span>}
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span>
+                      Engine: {aiReview.mode} {aiReview.llm_note ? `(${aiReview.llm_note})` : ''}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-400">Bài review có hữu ích?</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          didPositiveActionRef.current = true;
+                          setAiReviewVote(1);
+                          const res = await api.sendChatFeedback({
+                            userId,
+                            prompt: `AI Review 2 góc nhìn: ${movie.title_vi}`,
+                            response: `${aiReview.critic_review?.headline || ''} | ${aiReview.audience_review?.headline || ''}`,
+                            ratingVote: 1,
+                            targetType: 'ai_review',
+                            movieId,
+                          });
+                          setAiReviewFeedbackMsg(res.message);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] transition ${
+                          aiReviewVote === 1
+                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 font-bold'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:text-emerald-300'
+                        }`}
+                      >
+                        <ThumbsUp className="w-3 h-3" /> Hữu ích
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAiReviewVote(-1);
+                          const res = await api.sendChatFeedback({
+                            userId,
+                            prompt: `AI Review 2 góc nhìn: ${movie.title_vi}`,
+                            response: `${aiReview.critic_review?.headline || ''} | ${aiReview.audience_review?.headline || ''}`,
+                            ratingVote: -1,
+                            targetType: 'ai_review',
+                            movieId,
+                          });
+                          setAiReviewFeedbackMsg(res.message);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] transition ${
+                          aiReviewVote === -1
+                            ? 'bg-rose-500/25 border-rose-400 text-rose-300 font-bold'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:text-rose-300'
+                        }`}
+                      >
+                        <ThumbsDown className="w-3 h-3" /> Chưa ổn
+                      </button>
+                    </div>
                   </div>
+                  {aiReviewFeedbackMsg && (
+                    <div className="text-[11px] text-emerald-300">{aiReviewFeedbackMsg}</div>
+                  )}
                 </div>
               )}
             </div>

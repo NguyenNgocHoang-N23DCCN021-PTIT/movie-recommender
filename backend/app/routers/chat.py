@@ -1,15 +1,20 @@
 from fastapi import APIRouter
 
+from app.config import ARTIFACTS_DIR
 from app.database import (
+    export_dpo_feedback_jsonl,
+    get_chat_feedback_stats,
     get_dismissed_movie_ids,
     get_user_by_id,
+    get_user_positive_chat_memories,
     get_user_ratings,
+    insert_chat_feedback,
     log_user_event,
     update_bandit_genre_arm,
     update_user_constraints,
 )
 from app.ml.continual_learning import get_current_time_context, get_event_spec
-from app.schemas import ChatRequest
+from app.schemas import ChatFeedbackRequest, ChatRequest
 from app.state import app_state
 
 router = APIRouter(prefix="/api/chat", tags=["Model 1 · Local LLM Chatbot & NLP"])
@@ -29,6 +34,7 @@ async def chat_with_concierge(payload: ChatRequest):
     existing_excluded = user.get("excluded_genres", []) if user else []
     existing_moods = user.get("today_moods", []) if user else []
     dismissed_ids = get_dismissed_movie_ids(payload.user_id) if user else []
+    user_memories = get_user_positive_chat_memories(payload.user_id, limit=3)
 
     res = await app_state.chatbot.reply(
         message=payload.message,
@@ -38,6 +44,7 @@ async def chat_with_concierge(payload: ChatRequest):
         history=payload.history,
         override_ollama_model=payload.ollama_model,
         extra_excluded_genres=existing_excluded,
+        user_memories=user_memories,
     )
     if dismissed_ids:
         res["recommended_movies"] = [m for m in res["recommended_movies"] if m["id"] not in dismissed_ids]
@@ -103,3 +110,39 @@ async def chat_with_concierge(payload: ChatRequest):
     res["profile_updated"] = profile_updated
     res["synced_signals"] = synced_signals
     return res
+
+
+@router.post("/feedback")
+def submit_chat_feedback(payload: ChatFeedbackRequest):
+    """
+    ĐỀ XUẤT 1 — Ghi nhận phản hồi 👍 (+1) / 👎 (-1) cho câu trả lời Chatbot & AI Review của Model 1:
+    - 👍: Lưu vào Episodic Memory để Model 1 tự thích nghi phong cách giao tiếp ở các lượt sau.
+    - 👎: Lưu để tạo cặp (chosen 👍, rejected 👎) xuất ra `backend/artifacts/dpo_feedback.jsonl` cho DPO Fine-tuning.
+    """
+    saved = insert_chat_feedback(
+        user_id=payload.user_id,
+        prompt=payload.prompt,
+        response=payload.response,
+        rating_vote=payload.rating_vote,
+        target_type=payload.target_type,
+        movie_id=payload.movie_id,
+        comment=payload.comment,
+    )
+    dpo_exported = export_dpo_feedback_jsonl(ARTIFACTS_DIR / "dpo_feedback.jsonl")
+    stats = get_chat_feedback_stats(payload.user_id)
+    return {
+        "status": "ok",
+        "feedback": saved,
+        "stats": stats,
+        "dpo_exported_pairs": dpo_exported,
+        "message": (
+            "🧠 Model 1 đã ghi nhớ phong cách câu trả lời bạn thích vào Episodic Memory!"
+            if saved["rating_vote"] == 1
+            else "📝 Đã ghi nhận phản hồi 👎 và cập nhật tập cặp DPO để tinh chỉnh Model 1 tốt hơn!"
+        ),
+    }
+
+
+@router.get("/feedback-stats")
+def chat_feedback_stats(user_id: int = 1):
+    return get_chat_feedback_stats(user_id)

@@ -82,3 +82,13 @@ class UserEventRequest(BaseModel):
     movie_id: int
     event_type: str = Field(..., min_length=2, max_length=40)
     dwell_seconds: float = Field(default=0.0, ge=0.0, le=3600.0)
+
+
+class ChatFeedbackRequest(BaseModel):
+    user_id: int = 1
+    prompt: str = Field(..., min_length=1, max_length=800)
+    response: str = Field(..., min_length=1, max_length=2000)
+    rating_vote: int = Field(..., ge=-1, le=1)  # 1 = 👍, -1 = 👎
+    target_type: str = Field(default="chat")  # "chat" | "ai_review"
+    movie_id: int = Field(default=0)
+    comment: str = Field(default="", max_length=300)

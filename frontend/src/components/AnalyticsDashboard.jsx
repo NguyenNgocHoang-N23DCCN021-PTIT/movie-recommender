@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 
-export default function AnalyticsDashboard() {
+export default function AnalyticsDashboard({ userId = 1 }) {
   const [benchmark, setBenchmark] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [growth, setGrowth] = useState(null);
 
   const [mlops, setMlops] = useState({ versions: [], pending_new_interactions: 0, auto_retrain_threshold: 10 });
   const [retraining, setRetraining] = useState(false);
@@ -73,8 +74,9 @@ export default function AnalyticsDashboard() {
     loadBenchmark(false);
     loadModelVersions();
     api.getSentimentBenchmark().then(setSentBenchmark).catch(() => {});
+    api.getIntelligenceGrowth(userId).then(setGrowth).catch(() => {});
     api.testNlpParse(parseInput).then(setParseResult);
-  }, []);
+  }, [userId]);
 
   const handleRunSentiment = async (e) => {
     e.preventDefault();
@@ -469,6 +471,172 @@ export default function AnalyticsDashboard() {
           )}
         </div>
       </div>
+
+      {/* 5 Proposals: Intelligence Growth Timeline + Concept Drift + Adaptive Event Weights + Sequential Transitions + Episodic Memory */}
+      {growth && (
+        <div className="glass-panel rounded-3xl p-6 space-y-6 border border-emerald-500/25">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-emerald-400" />
+                Đường cong Tiến hóa Trí thông minh Theo Thời gian (5 Cơ chế Tự học)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Đo lường trực tiếp cách trí thông minh của Model 1 &amp; Model 2 cải thiện dần khi quan sát người dùng tương tác.
+              </p>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 ${
+                growth.concept_drift?.drift_detected
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+              }`}
+            >
+              {growth.concept_drift?.message}
+            </span>
+          </div>
+
+          {/* 4 KPI Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-black/30 border border-white/10">
+              <div className="text-[11px] text-slate-400">Online Hit-Rate ↑</div>
+              <div className="text-xl font-extrabold text-emerald-300 mt-1">
+                {growth.summary.current_hit_rate_pct}%
+                <span className="text-xs font-semibold text-emerald-400 ml-1.5">
+                  ({growth.summary.hit_rate_gain_pct >= 0 ? '+' : ''}{growth.summary.hit_rate_gain_pct}%)
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">So với lúc Cold-Start</div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-black/30 border border-white/10">
+              <div className="text-[11px] text-slate-400">Review-Bounce Rate ↓</div>
+              <div className="text-xl font-extrabold text-sky-300 mt-1">
+                {growth.summary.current_bounce_rate_pct}%
+                <span className="text-xs font-semibold text-sky-400 ml-1.5">
+                  (-{Math.max(0, growth.summary.bounce_rate_drop_pct)}%)
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">Tỷ lệ xem review rồi bấm X giảm dần</div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-black/30 border border-white/10">
+              <div className="text-[11px] text-slate-400">Model 1 Episodic Memory (👍/👎)</div>
+              <div className="text-xl font-extrabold text-violet-300 mt-1">
+                {growth.chat_feedback.episodic_memories} ký ức 👍
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                Hài lòng {growth.chat_feedback.satisfaction_pct}% • {growth.chat_feedback.dpo_pairs_ready} cặp DPO sẵn sàng
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-black/30 border border-white/10">
+              <div className="text-[11px] text-slate-400">Concept Drift (Trôi sở thích)</div>
+              <div className="text-xl font-extrabold text-amber-300 mt-1">
+                {growth.concept_drift?.drift_score?.toFixed(2) || '0.00'}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                Trọng số ngắn hạn đang áp: {Math.round((growth.concept_drift?.short_term_weight || 0.28) * 100)}%
+              </div>
+            </div>
+          </div>
+
+          {/* SVG Multi-Line Evolution Chart */}
+          {growth.timeline?.length >= 2 && (() => {
+            const pts = growth.timeline;
+            const W = 680, H = 190, padL = 36, padR = 20, padT = 16, padB = 30;
+            const xAt = (i) => padL + (i / Math.max(1, pts.length - 1)) * (W - padL - padR);
+            const yAt = (v) => padT + ((100 - Math.max(0, Math.min(100, v))) / 100) * (H - padT - padB);
+            const pathFor = (key) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(p[key]).toFixed(1)}`).join(' ');
+            return (
+              <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-200">Biểu đồ Tiến hóa qua các mốc tương tác</span>
+                  <div className="flex flex-wrap gap-3 text-[11px]">
+                    <span className="text-emerald-300">● Online Hit-Rate (%) ↑</span>
+                    <span className="text-violet-300">● Độ trưởng thành Hồ sơ (%) ↑</span>
+                    <span className="text-rose-300">● Review-Bounce Rate (%) ↓</span>
+                  </div>
+                </div>
+                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-48 overflow-visible">
+                  {[0, 25, 50, 75, 100].map((v) => (
+                    <g key={v}>
+                      <line x1={padL} y1={yAt(v)} x2={W - padR} y2={yAt(v)} stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" />
+                      <text x={padL - 6} y={yAt(v) + 3} textAnchor="end" fill="#94a3b8" fontSize="10">{v}%</text>
+                    </g>
+                  ))}
+                  <path d={pathFor('hit_rate_pct')} fill="none" stroke="#34d399" strokeWidth="2.8" />
+                  <path d={pathFor('maturity_pct')} fill="none" stroke="#a78bfa" strokeWidth="2.4" strokeDasharray="5 3" />
+                  <path d={pathFor('bounce_rate_pct')} fill="none" stroke="#fb7185" strokeWidth="2.5" />
+                  {pts.map((p, i) => (
+                    <g key={p.step_label}>
+                      <circle cx={xAt(i)} cy={yAt(p.hit_rate_pct)} r="4" fill="#34d399" />
+                      <circle cx={xAt(i)} cy={yAt(p.maturity_pct)} r="3.5" fill="#a78bfa" />
+                      <circle cx={xAt(i)} cy={yAt(p.bounce_rate_pct)} r="4" fill="#fb7185" />
+                      <text x={xAt(i)} y={H - 8} textAnchor="middle" fill="#cbd5e1" fontSize="10">{p.step_label}</text>
+                    </g>
+                  ))}
+                </svg>
+              </div>
+            );
+          })()}
+
+          {/* Adaptive Event Weights (Proposal 4) + Sequential Transitions (Proposal 5) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2.5">
+              <div className="font-bold text-slate-200">
+                Đề xuất 4 · Trọng số Hành vi Tự hiệu chuẩn theo User (Adaptive Weights)
+              </div>
+              <div className="space-y-1.5">
+                {['review_bounce', 'view_detail', 'ai_review_viewed', 'chat_like', 'review_pos'].map((et) => {
+                  const row = growth.adaptive_event_weights?.[et];
+                  if (!row) return null;
+                  return (
+                    <div key={et} className="flex items-center justify-between gap-2 py-1 border-b border-white/5">
+                      <div>
+                        <span className="font-mono text-white font-semibold">{et}</span>
+                        <span className="text-[10px] text-slate-400 ml-2">({row.observations} lần · {row.status})</span>
+                      </div>
+                      <span className="font-mono text-emerald-300 font-bold shrink-0">
+                        {row.base_weight} → {row.personalized_weight}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2.5">
+              <div className="font-bold text-slate-200">
+                Đề xuất 5 · Chuỗi Chuyển tiếp Thể loại P(gₜ | gₜ₋₁) (Sequential Pattern)
+              </div>
+              {growth.sequential_transition?.last_movie_title && (
+                <div className="text-[11px] text-teal-300">
+                  Phim tương tác gần nhất: <strong>{growth.sequential_transition.last_movie_title}</strong>
+                </div>
+              )}
+              {growth.sequential_transition?.top_transitions?.length > 0 ? (
+                <div className="space-y-1.5">
+                  {growth.sequential_transition.top_transitions.map((tr, i) => (
+                    <div key={i} className="flex items-center justify-between p-2 rounded-xl bg-white/[0.04] border border-white/5">
+                      <span className="text-slate-200">
+                        <strong>{tr.from_genre}</strong> → <strong className="text-teal-300">{tr.to_genre}</strong>
+                      </span>
+                      <span className="font-mono text-amber-300 font-bold">
+                        {tr.prob_pct}% ({tr.count} lần)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-slate-400 text-[11px]">
+                  Hệ thống tự học xác suất chuyển tiếp thể loại ngay khi user xem / chấm từ 2 phim trở lên.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MLOps Champion–Challenger for Model 2 */}
       <div className="glass-panel rounded-3xl p-6 space-y-4">
