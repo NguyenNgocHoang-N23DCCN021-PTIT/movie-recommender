@@ -195,6 +195,68 @@ def main():
                 f"| review_bounce demoted movie #{target_mid} cleanly!"
             )
 
+            # 9b. Kiểm thử đầy đủ cả 5 Đề xuất Tiến hóa Trí thông minh theo Thời gian
+            # Đề xuất 1: Phản hồi 👍/👎 + Episodic Memory + Xuất cặp DPO cho Model 1
+            fb_pos = client.post(
+                "/api/chat/feedback",
+                json={
+                    "user_id": created_uid,
+                    "prompt": "Gợi ý phim chữa lành cuối tuần",
+                    "response": "Gợi ý tuyệt vời, ngắn gọn đúng gu chữa lành!",
+                    "rating_vote": 1,
+                    "target_type": "chat",
+                },
+            ).json()
+            fb_neg = client.post(
+                "/api/chat/feedback",
+                json={
+                    "user_id": created_uid,
+                    "prompt": "Gợi ý phim chữa lành cuối tuần",
+                    "response": "Câu trả lời chung chung chưa sát ý.",
+                    "rating_vote": -1,
+                    "target_type": "chat",
+                },
+            ).json()
+            assert fb_pos["stats"]["episodic_memories"] >= 1
+            assert fb_neg["stats"]["dpo_pairs_ready"] >= 1
+            assert fb_neg["dpo_exported_pairs"] >= 1
+
+            # Đề xuất 2, 3, 4, 5: API Intelligence Growth + Concept Drift + Adaptive Event Weights + Sequential Transitions
+            ig = client.get("/api/analytics/intelligence-growth?user_id=1").json()
+            assert len(ig["timeline"]) >= 2
+            assert "concept_drift" in ig and "drift_score" in ig["concept_drift"]
+            assert "adaptive_event_weights" in ig and "review_bounce" in ig["adaptive_event_weights"]
+            assert "sequential_transition" in ig and len(ig["sequential_transition"]["next_genre_probs"]) >= 1
+
+            # Kiểm chứng trực tiếp Đề xuất 3 (Concept Drift tự nâng short_term_weight lên 0.65 khi đổi gu đột ngột)
+            from app.ml.continual_learning import detect_concept_drift, compute_adaptive_event_weights
+            from app.state import app_state
+            horror_ids = [m["id"] for m in app_state.engine.movies if "Kinh dị" in m["genres"]][:5]
+            anim_ids = [m["id"] for m in app_state.engine.movies if "Hoạt hình" in m["genres"] and "Kinh dị" not in m["genres"]][:4]
+            drift_test = detect_concept_drift(
+                long_term_items=[(mid, 5.0) for mid in horror_ids],
+                short_term_items=[(mid, 5.0) for mid in anim_ids],
+                semantic_vectors=app_state.engine.semantic.semantic_vectors,
+                id_to_idx=app_state.engine.semantic.id_to_idx,
+                movie_by_id=app_state.engine.movie_by_id,
+            )
+            assert drift_test["drift_detected"] is True and drift_test["short_term_weight"] == 0.65, f"Drift failed: {drift_test}"
+
+            # Kiểm chứng Đề xuất 4 (Adaptive Event-Weight tự làm mềm review_bounce với user hay so sánh nhiều phim)
+            ad_w = compute_adaptive_event_weights(
+                ratings_with_time=[(horror_ids[0], 5.0, "")],
+                user_events=[
+                    {"movie_id": anim_ids[i], "event_type": "review_bounce", "weight": -0.65, "dwell_seconds": 25.0}
+                    for i in range(4)
+                ],
+            )
+            assert ad_w["review_bounce"]["personalized_weight"] > -0.65, f"Adaptive weight unchanged: {ad_w['review_bounce']}"
+            print(
+                f"9b. 5 EVOLUTION PROPOSALS: DPO_pairs={fb_neg['dpo_exported_pairs']} | "
+                f"timeline_pts={len(ig['timeline'])} | drift_detected={drift_test['drift_detected']} (w_short={drift_test['short_term_weight']}) | "
+                f"adaptive_bounce={ad_w['review_bounce']['personalized_weight']} | seq_rules={len(ig['sequential_transition']['top_transitions'])}"
+            )
+
             # Check MLOps model versions
             mv = client.get("/api/analytics/model-versions").json()
             assert len(mv["versions"]) >= 1
@@ -215,6 +277,8 @@ def main():
         # Dọn dẹp tài khoản test để giữ CSDL sạch
         if created_uid is not None:
             conn = get_conn()
+            conn.execute("DELETE FROM chat_feedback WHERE user_id = ?", (created_uid,))
+            conn.execute("DELETE FROM intelligence_snapshots WHERE user_id = ?", (created_uid,))
             conn.execute("DELETE FROM user_events WHERE user_id = ?", (created_uid,))
             conn.execute("DELETE FROM bandit_genre_stats WHERE user_id = ?", (created_uid,))
             conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (created_uid,))

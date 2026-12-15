@@ -1,7 +1,14 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
-from app.database import get_all_movies, get_conn, get_movie_by_id, get_movie_reviews, get_user_ratings
+from app.database import (
+    get_all_movies,
+    get_conn,
+    get_movie_by_id,
+    get_movie_reviews,
+    get_user_positive_chat_memories,
+    get_user_ratings,
+)
 from app.ml.hybrid_engine import format_revenue_short
 from app.ml.vietnamese_nlp import normalize_vi, strip_accents
 from app.schemas import AIReviewRequest
@@ -216,6 +223,7 @@ async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
     community_reviews = get_movie_reviews(movie_id, limit=10)
     predicted_score = round(app_state.engine.lightgcn.predict(payload.user_id, movie_id), 2)
 
+    user_memories = get_user_positive_chat_memories(payload.user_id, limit=2)
     return await app_state.chatbot.generate_dual_movie_review(
         movie=movie,
         perspective=payload.perspective,
@@ -223,4 +231,5 @@ async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
         community_reviews=community_reviews,
         user_predicted_score=predicted_score,
         override_ollama_model=payload.ollama_model,
+        user_memories=user_memories,
     )

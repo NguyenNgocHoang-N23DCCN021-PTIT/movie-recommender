@@ -103,6 +103,21 @@ class MovieRAGChatbot:
 
         return "chitchat"
 
+    @staticmethod
+    def _format_episodic_memory(user_memories: Optional[List[dict]]) -> str:
+        """Đề xuất 1: Xây khối Ký ức Tương tác Tốt (Episodic Few-Shot Memory) từ các phản hồi được user chấm 👍."""
+        if not user_memories:
+            return ""
+        lines = [
+            f"- User từng khen 👍 câu trả lời kiểu: \"{m['response'][:180].replace(chr(10), ' ')}...\""
+            for m in user_memories[:2]
+        ]
+        return (
+            "\n\n[KÝ ỨC PHONG CÁCH USER YÊU THÍCH (EPISODIC MEMORY — HỌC TỪ PHẢN HỒI 👍)]:\n"
+            + "\n".join(lines)
+            + "\nHãy giữ giọng văn, độ dài và cách trình bày tinh tế tương tự những câu trả lời mà người dùng từng thích."
+        )
+
     async def reply(
         self,
         message: str,
@@ -112,6 +127,7 @@ class MovieRAGChatbot:
         history: List[Dict[str, str]],
         override_ollama_model: Optional[str] = None,
         extra_excluded_genres: Optional[List[str]] = None,
+        user_memories: Optional[List[dict]] = None,
     ) -> dict:
         target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
 
@@ -247,6 +263,7 @@ class MovieRAGChatbot:
             for it in retrieved
         )
 
+        memory_block = self._format_episodic_memory(user_memories)
         system_prompt = (
             "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, thân thiện và tinh tế.\n"
             "QUY TẮC BẮT BUỘC (RAG Grounding):\n"
@@ -255,6 +272,7 @@ class MovieRAGChatbot:
             "3. Giải thích ngắn gọn, giàu cảm xúc tại sao từng bộ phim hợp với tâm trạng/yêu cầu của người dùng.\n"
             "4. Nếu người dùng có yêu cầu phủ định (ví dụ: không kinh dị, tránh phim buồn), hãy xác nhận rõ bạn đã lọc bỏ thể loại đó.\n"
             "5. Trình bày gọn gàng bằng tiếng Việt (khoảng 120–200 từ), dùng gạch đầu dòng cho 3 phim nổi bật nhất."
+            + memory_block
         )
 
         user_prompt = (
@@ -297,6 +315,7 @@ class MovieRAGChatbot:
             "reply": reply_text,
             "mode": llm_mode,
             "intent": intent,
+            "episodic_memories_used": len(user_memories or []),
             "llm_note": llm_error,
             "nlp_analysis": nlp_info,
             "filtered_out_by_negation": search_res["filtered_out_by_negation"],
@@ -463,6 +482,7 @@ class MovieRAGChatbot:
         community_reviews: List[dict],
         user_predicted_score: Optional[float] = None,
         override_ollama_model: Optional[str] = None,
+        user_memories: Optional[List[dict]] = None,
     ) -> dict:
         """
         Sinh bài AI Review phim không spoil theo 2 góc nhìn tách biệt:
@@ -522,6 +542,7 @@ class MovieRAGChatbot:
             '    "verdict": "Chốt hạ 1 câu kiểu người dùng: Có đáng dành thời gian xem không?"\n'
             "  }\n"
             "}"
+            + self._format_episodic_memory(user_memories)
         )
 
         user_prompt = f"Hãy viết bài AI review phim theo 2 góc nhìn (Chuyên gia & Người xem) dựa trên dữ liệu thực tế sau:\n\n{movie_facts}"

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Send, Sparkles, Bot, Settings, Cpu, ShieldAlert, RefreshCw } from 'lucide-react';
+import { X, Send, Sparkles, Bot, Settings, Cpu, ShieldAlert, RefreshCw, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { api } from '../api/client';
 import PosterImage from './PosterImage';
 
@@ -81,6 +81,10 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
           nlp: res.nlp_analysis,
           filteredOut: res.filtered_out_by_negation,
           profileUpdated: res.profile_updated,
+          memoriesUsed: res.episodic_memories_used || 0,
+          sourcePrompt: text,
+          feedbackVote: 0,
+          feedbackNote: '',
           suggestedReplies: res.suggested_replies || [],
           movies: res.recommended_movies || [],
         },
@@ -100,6 +104,27 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
       ]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFeedback = async (msgIdx, vote) => {
+    const target = messages[msgIdx];
+    if (!target || target.feedbackVote === vote) return;
+    try {
+      const res = await api.sendChatFeedback({
+        userId,
+        prompt: target.sourcePrompt || 'Hội thoại CineMind AI',
+        response: target.content,
+        ratingVote: vote,
+        targetType: 'chat',
+      });
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === msgIdx ? { ...m, feedbackVote: vote, feedbackNote: res.message } : m
+        )
+      );
+    } catch {
+      // ignore transient errors
     }
   };
 
@@ -221,9 +246,43 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
               )}
 
               {msg.mode && msg.mode !== 'ready' && msg.role === 'assistant' && (
-                <div className="mt-2 text-[10px] text-slate-500">
-                  Engine: {msg.mode} {msg.llmNote ? `(${msg.llmNote})` : ''}
+                <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span>
+                    Engine: {msg.mode}
+                    {msg.memoriesUsed > 0 ? ` • 🧠 ${msg.memoriesUsed} ký ức 👍` : ''}
+                    {msg.llmNote ? ` (${msg.llmNote})` : ''}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleFeedback(idx, 1)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition ${
+                        msg.feedbackVote === 1
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 font-bold'
+                          : 'bg-white/5 border-white/10 text-slate-400 hover:text-emerald-300'
+                      }`}
+                      title="Hữu ích — lưu vào Bộ nhớ Episodic Memory cho Model 1"
+                    >
+                      <ThumbsUp className="w-3 h-3" /> Đúng ý
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFeedback(idx, -1)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition ${
+                        msg.feedbackVote === -1
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-300 font-bold'
+                          : 'bg-white/5 border-white/10 text-slate-400 hover:text-rose-300'
+                      }`}
+                      title="Chưa đúng ý — ghi nhận vào tập DPO để cải thiện Model 1"
+                    >
+                      <ThumbsDown className="w-3 h-3" /> Chưa ổn
+                    </button>
+                  </div>
                 </div>
+              )}
+
+              {msg.feedbackNote && (
+                <div className="mt-1 text-[10px] text-emerald-300">{msg.feedbackNote}</div>
               )}
             </div>
 

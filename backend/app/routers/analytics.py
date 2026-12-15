@@ -2,7 +2,20 @@ import json
 from fastapi import APIRouter
 
 from app.config import ARTIFACTS_DIR, settings
-from app.database import get_all_user_events, get_model_versions
+from app.database import (
+    get_all_user_events,
+    get_chat_feedback_stats,
+    get_model_versions,
+    get_user_events,
+    get_user_ratings_with_time,
+)
+from app.ml.continual_learning import (
+    build_sequential_transitions,
+    build_temporal_signals,
+    compute_intelligence_growth_timeline,
+    detect_concept_drift,
+    get_current_time_context,
+)
 from app.schemas import MoodSearchRequest, SentimentTestRequest
 from app.state import app_state
 
@@ -77,3 +90,44 @@ async def test_vietnamese_sentiment(payload: SentimentTestRequest):
 def test_vietnamese_query_parse(payload: MoodSearchRequest):
     parsed = app_state.engine.nlp.parse_query(payload.query, app_state.engine.known_titles)
     return parsed.to_dict()
+
+
+@router.get("/intelligence-growth")
+def get_intelligence_growth(user_id: int = 1):
+    """
+    Tổng hợp dữ liệu sống cho cả 5 Đề xuất Tiến hóa Trí thông minh theo Thời gian:
+    1. Episodic Memory & DPO Feedback Stats (Model 1 👍/👎)
+    2. Đường cong Tiến hóa Trí thông minh (Online Hit-Rate ↑, Bounce-Rate ↓, Maturity ↑)
+    3. Concept Drift / Taste Shift Detection (Phát hiện đổi gu đột ngột)
+    4. Adaptive Event-Weight Calibration (Trọng số hành vi tự hiệu chuẩn theo từng user)
+    5. Sequential Genre Transition Matrix (Chuỗi hành vi P(g_t | g_{t-1}))
+    """
+    ratings_t = get_user_ratings_with_time(user_id)
+    events = get_user_events(user_id, limit=120)
+    time_ctx = get_current_time_context()
+    temporal = build_temporal_signals(ratings_t, events, time_ctx["slot"])
+
+    drift = detect_concept_drift(
+        long_term_items=temporal["long_term_items"],
+        short_term_items=temporal["short_term_items"],
+        semantic_vectors=app_state.engine.semantic.semantic_vectors,
+        id_to_idx=app_state.engine.semantic.id_to_idx,
+        movie_by_id=app_state.engine.movie_by_id,
+    )
+    seq = build_sequential_transitions(
+        ratings_with_time=ratings_t,
+        user_events=events,
+        movie_by_id=app_state.engine.movie_by_id,
+    )
+    chat_fb = get_chat_feedback_stats(user_id)
+    growth = compute_intelligence_growth_timeline(ratings_t, events, chat_fb)
+
+    return {
+        "user_id": user_id,
+        "timeline": growth["timeline"],
+        "summary": growth["summary"],
+        "chat_feedback": chat_fb,
+        "concept_drift": drift,
+        "adaptive_event_weights": temporal["adaptive_event_weights"],
+        "sequential_transition": seq,
+    }

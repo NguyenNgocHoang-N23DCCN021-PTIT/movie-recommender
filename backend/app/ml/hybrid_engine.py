@@ -14,7 +14,9 @@ import numpy as np
 
 from app.ml.collaborative import LightGCNRecommender
 from app.ml.continual_learning import (
+    build_sequential_transitions,
     build_temporal_signals,
+    detect_concept_drift,
     get_current_time_context,
     select_exploration_candidates,
 )
@@ -184,6 +186,21 @@ class HybridRecommenderEngine:
             if temporal["short_term_items"]
             else {}
         )
+        # Đề xuất 3: Tự phát hiện Trôi sở thích (Concept Drift) -> tự nâng trọng số ngắn hạn từ 28% lên 65%!
+        drift_info = detect_concept_drift(
+            long_term_items=long_profile,
+            short_term_items=temporal["short_term_items"],
+            semantic_vectors=self.semantic.semantic_vectors,
+            id_to_idx=self.semantic.id_to_idx,
+            movie_by_id=self.movie_by_id,
+        )
+        # Đề xuất 5: Học chuỗi tương tác theo thứ tự (Sequential Genre Transition Matrix)
+        seq_info = build_sequential_transitions(
+            ratings_with_time=r_with_t,
+            user_events=events,
+            movie_by_id=self.movie_by_id,
+        )
+        next_genre_probs: Dict[str, float] = seq_info.get("next_genre_probs", {})
         gcn_scores = self.lightgcn.predict_all(user_id)
 
         # Tính mức giảm điểm lan tỏa cho các phim quá giống phim vừa bị `review_bounce`
@@ -235,10 +252,22 @@ class HybridRecommenderEngine:
             q_score = self._popularity_score(m)
             c_long = content_long.get(mid, q_score)
             c_score = (
-                0.72 * c_long + 0.28 * content_short.get(mid, c_long)
+                drift_info["long_term_weight"] * c_long + drift_info["short_term_weight"] * content_short.get(mid, c_long)
                 if content_short
                 else c_long
             )
+
+            # Đề xuất 5: Thưởng chuyển tiếp chuỗi hành vi P(g_t | g_{t-1})
+            seq_bonus = 0.0
+            matched_seq_genre = ""
+            if next_genre_probs:
+                best_p = 0.0
+                for g in m["genres"]:
+                    p = next_genre_probs.get(g, 0.0)
+                    if p > best_p:
+                        best_p = p
+                        matched_seq_genre = g
+                seq_bonus = min(0.28, best_p * 0.55)
 
             has_cf = mid in gcn_scores
             cf_score = gcn_scores[mid] if has_cf else c_score
@@ -277,7 +306,7 @@ class HybridRecommenderEngine:
                     bandit_adj = float(np.clip((float(np.mean(rates)) - 0.5) * 0.40, -0.22, 0.22))
 
             if n_inter == 0 and not content_short:
-                final_score = q_score * 0.72 + genre_bonus * 1.1 + mood_bonus * 1.0 + time_bonus - bounce_pen + bandit_adj
+                final_score = q_score * 0.72 + genre_bonus * 1.1 + mood_bonus * 1.0 + time_bonus + seq_bonus - bounce_pen + bandit_adj
             else:
                 final_score = (
                     weights["cf"] * cf_score
@@ -287,6 +316,7 @@ class HybridRecommenderEngine:
                     + genre_bonus * 0.35
                     + mood_bonus * 0.65
                     + time_bonus
+                    + seq_bonus
                     + bandit_adj
                     - bounce_pen
                 )
@@ -307,6 +337,10 @@ class HybridRecommenderEngine:
                 n_inter=n_inter,
                 time_ctx=time_ctx if time_bonus >= 0.14 else None,
             )
+            if seq_bonus >= 0.12 and matched_seq_genre and seq_info.get("last_movie_title"):
+                last_short = seq_info["last_movie_title"].split("(")[0].strip()
+                reasons.insert(0, f"🔁 Chuỗi hành vi: sau '{last_short}', bạn thường thích chuyển sang {matched_seq_genre}")
+                reasons = reasons[:3]
 
             candidates.append({
                 "movie": m,
@@ -408,6 +442,9 @@ class HybridRecommenderEngine:
                 "short_term_active": len(temporal["short_term_items"]) > 0,
                 "exploration_slots": len(explore_picks),
                 "time_decay_half_life_days": 30,
+                "concept_drift": drift_info,
+                "sequential_transition": seq_info,
+                "adaptive_event_weights": temporal["adaptive_event_weights"],
             },
             "items": selected,
         }

@@ -162,6 +162,30 @@ def init_db(force_reseed: bool = False):
             notes TEXT DEFAULT '',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        CREATE TABLE IF NOT EXISTS chat_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            prompt TEXT NOT NULL,
+            response TEXT NOT NULL,
+            target_type TEXT DEFAULT 'chat',
+            movie_id INTEGER DEFAULT 0,
+            rating_vote INTEGER NOT NULL,
+            comment TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS intelligence_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            interaction_step INTEGER DEFAULT 0,
+            hit_rate_pct REAL DEFAULT 0.0,
+            bounce_rate_pct REAL DEFAULT 0.0,
+            chat_satisfaction_pct REAL DEFAULT 0.0,
+            drift_score REAL DEFAULT 0.0,
+            maturity_pct INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     conn.commit()
@@ -839,3 +863,136 @@ def get_latest_champion_version() -> Optional[dict]:
     ).fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+# ===================== ĐỀ XUẤT 1 & 2: EPISODIC MEMORY, DPO FEEDBACK & INTELLIGENCE TIMELINE =====================
+
+def insert_chat_feedback(
+    user_id: int,
+    prompt: str,
+    response: str,
+    rating_vote: int,
+    target_type: str = "chat",
+    movie_id: int = 0,
+    comment: str = "",
+) -> dict:
+    vote = 1 if rating_vote >= 1 else -1
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO chat_feedback (user_id, prompt, response, target_type, movie_id, rating_vote, comment)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (user_id, prompt[:800], response[:1500], target_type, movie_id or 0, vote, comment[:300]),
+    )
+    fid = cur.lastrowid
+    conn.commit()
+    row = cur.execute("SELECT * FROM chat_feedback WHERE id = ?", (fid,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+def get_user_positive_chat_memories(user_id: int, limit: int = 3) -> List[dict]:
+    """Lấy các phản hồi được user bấm 👍 gần nhất làm Bộ nhớ Tương tác (Episodic Few-Shot Memory) cho Model 1."""
+    conn = get_conn()
+    rows = conn.execute(
+        """
+        SELECT prompt, response, target_type, created_at
+        FROM chat_feedback
+        WHERE user_id = ? AND rating_vote = 1
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        (user_id, limit),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_chat_feedback_stats(user_id: Optional[int] = None) -> dict:
+    conn = get_conn()
+    if user_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM chat_feedback WHERE user_id = ? ORDER BY id DESC LIMIT 300", (user_id,)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM chat_feedback ORDER BY id DESC LIMIT 500").fetchall()
+    all_rows = [dict(r) for r in rows]
+    conn.close()
+
+    pos = [r for r in all_rows if r["rating_vote"] == 1]
+    neg = [r for r in all_rows if r["rating_vote"] == -1]
+    total = len(all_rows)
+    sat_pct = round((len(pos) / total) * 100.0, 1) if total > 0 else 100.0
+
+    # Đếm cặp DPO sẵn sàng (có ít nhất 1 mẫu chosen 👍 và 1 mẫu rejected 👎)
+    dpo_pairs = min(len(pos), len(neg))
+    return {
+        "total": total,
+        "positive": len(pos),
+        "negative": len(neg),
+        "satisfaction_pct": sat_pct,
+        "episodic_memories": len(pos),
+        "dpo_pairs_ready": dpo_pairs,
+        "recent": all_rows[:10],
+    }
+
+
+def export_dpo_feedback_jsonl(out_path) -> int:
+    """Xuất các cặp (prompt, chosen 👍, rejected 👎) ra file JSONL phục vụ DPO Fine-tuning cho Model 1."""
+    conn = get_conn()
+    pos = [dict(r) for r in conn.execute("SELECT * FROM chat_feedback WHERE rating_vote = 1 ORDER BY id DESC").fetchall()]
+    neg = [dict(r) for r in conn.execute("SELECT * FROM chat_feedback WHERE rating_vote = -1 ORDER BY id DESC").fetchall()]
+    conn.close()
+    if not pos or not neg:
+        return 0
+    lines = []
+    for i, p in enumerate(pos):
+        rej = neg[i % len(neg)]
+        lines.append(
+            json.dumps(
+                {
+                    "prompt": p["prompt"],
+                    "chosen": p["response"],
+                    "rejected": rej["response"],
+                    "target_type": p["target_type"],
+                },
+                ensure_ascii=False,
+            )
+        )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(lines)
+
+
+def insert_intelligence_snapshot(
+    user_id: int,
+    interaction_step: int,
+    hit_rate_pct: float,
+    bounce_rate_pct: float,
+    chat_satisfaction_pct: float,
+    drift_score: float,
+    maturity_pct: int,
+):
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO intelligence_snapshots
+            (user_id, interaction_step, hit_rate_pct, bounce_rate_pct, chat_satisfaction_pct, drift_score, maturity_pct)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (user_id, interaction_step, hit_rate_pct, bounce_rate_pct, chat_satisfaction_pct, drift_score, maturity_pct),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_intelligence_snapshots(user_id: int, limit: int = 30) -> List[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM intelligence_snapshots WHERE user_id = ? ORDER BY id ASC LIMIT ?",
+        (user_id, limit),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]

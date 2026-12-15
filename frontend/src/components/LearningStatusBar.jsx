@@ -16,6 +16,9 @@ export default function LearningStatusBar({ userId, telemetry, refreshKey }) {
   const implicitCount = telemetry?.implicit_events_count ?? profile?.implicit_events_count ?? 0;
   const bounceCount = telemetry?.review_bounce_count ?? profile?.review_bounce_count ?? 0;
   const explorationSlots = telemetry?.exploration_slots ?? 2;
+  const drift = telemetry?.concept_drift;
+  const seq = telemetry?.sequential_transition;
+  const nextSeqGenre = seq?.next_genre_probs ? Object.keys(seq.next_genre_probs)[0] : null;
 
   return (
     <div className="rounded-2xl bg-gradient-to-r from-violet-950/40 via-[#121524] to-emerald-950/30 border border-violet-500/25 p-3.5 sm:p-4 space-y-3">
@@ -53,6 +56,30 @@ export default function LearningStatusBar({ userId, telemetry, refreshKey }) {
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-300">
             <Compass className="w-3 h-3" /> {explorationSlots} slot Bandit khám phá
           </span>
+
+          {drift && (
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-semibold ${
+                drift.drift_detected
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 animate-pulse'
+                  : 'bg-white/5 border-white/10 text-slate-300'
+              }`}
+              title={drift.message}
+            >
+              {drift.drift_detected
+                ? `⚡ Đổi gu → ${drift.shifted_to_genres?.join(', ')} (Drift ${drift.drift_score})`
+                : `🌊 Gu ổn định (Drift ${drift.drift_score})`}
+            </span>
+          )}
+
+          {nextSeqGenre && (
+            <span
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-500/15 border border-teal-500/30 text-teal-200"
+              title={`Chuỗi hành vi: sau '${seq.last_movie_title}', xác suất cao chuyển sang ${nextSeqGenre}`}
+            >
+              🔁 Tiếp theo: {nextSeqGenre}
+            </span>
+          )}
         </div>
 
         <button

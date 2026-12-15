@@ -141,7 +141,7 @@ export const api = {
       body: JSON.stringify({ user_id: userId, movie_id: movieId, content, rating }),
     }),
 
-  // Chatbot (Ollama Local LLM) & Lab / MLOps
+  // Chatbot (Model 1: Ollama Local LLM + Episodic Memory / DPO Feedback) & Lab
   getOllamaStatus: () => request('/chat/ollama-status'),
   chat: (userId, message, history = [], ollamaModel = null) =>
     request('/chat', {
@@ -153,6 +153,21 @@ export const api = {
         ollama_model: ollamaModel || undefined,
       }),
     }),
+  sendChatFeedback: ({ userId, prompt, response, ratingVote, targetType = 'chat', movieId = 0, comment = '' }) =>
+    request('/chat/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: userId,
+        prompt,
+        response,
+        rating_vote: ratingVote,
+        target_type: targetType,
+        movie_id: movieId,
+        comment,
+      }),
+    }),
+  getChatFeedbackStats: (userId = 1) => request(`/chat/feedback-stats?user_id=${userId}`),
+  getIntelligenceGrowth: (userId = 1) => request(`/analytics/intelligence-growth?user_id=${userId}`),
   getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),
   getSentimentBenchmark: () => request('/analytics/sentiment-benchmark'),
   getModelVersions: () => request('/analytics/model-versions'),

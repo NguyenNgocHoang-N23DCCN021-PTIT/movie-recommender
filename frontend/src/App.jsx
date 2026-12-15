@@ -448,7 +448,7 @@ export default function App() {
         )}
 
         {/* ML & NLP Lab Tab */}
-        {activeTab === 'lab' && <AnalyticsDashboard />}
+        {activeTab === 'lab' && <AnalyticsDashboard userId={activeUserId} />}
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center text-xs text-slate-500">
