@@ -13,19 +13,19 @@ router = APIRouter(prefix="/api/analytics", tags=["ML & NLP Lab"])
 def get_benchmark(refresh: bool = False):
     data = app_state.get_benchmark(force_refresh=refresh)
     sentiment_engine = (
-        settings.PHOBERT_SENTIMENT_MODEL
+        app_state.engine.nlp._phobert_source or settings.PHOBERT_SENTIMENT_MODEL
         if app_state.engine.nlp._phobert_loaded
         else (
-            f"Custom ML ({app_state.engine.nlp._custom_ml_name} · UIT-VSFC) + Aspect NLP"
+            f"UIT-VSFC ML ({app_state.engine.nlp._custom_ml_name}) — Sẵn sàng nạp PhoBERT-v2 GPU"
             if app_state.engine.nlp._custom_ml_pipeline is not None
             else "Vietnamese Aspect-Based Sentiment (Fallback)"
         )
     )
     data["active_engines"] = {
-        "semantic_embedding": app_state.engine.semantic.engine_name,
-        "sentiment_nlp": sentiment_engine,
-        "collaborative": f"SOTA Ensemble: EASE^R (WWW 2019) + LightGCN (SIGIR 2020) + SVD + {app_state.engine.ncf.engine_name}",
-        "llm_chatbot": f"Ollama Local ({settings.OLLAMA_MODEL} @ {settings.OLLAMA_BASE_URL}) + Local RAG Fallback",
+        "semantic_embedding": f"Khối 1b (Ngữ nghĩa): {app_state.engine.semantic.engine_name}",
+        "sentiment_nlp": f"Khối 2 (Cảm xúc): {sentiment_engine}",
+        "collaborative": f"Khối 1a (Gợi ý chính): {app_state.engine.lightgcn.engine_name}",
+        "llm_chatbot": f"Khối 3 (Local LLM): Ollama ({settings.OLLAMA_MODEL}) + RAG Grounding",
     }
     return data
 

@@ -15,8 +15,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="CineMind AI — Hệ thống Gợi ý Phim Thông minh (ML + Vietnamese NLP + LLM RAG)",
-    version="2.0.0",
+    title="CineMind AI — Hệ thống Gợi ý Phim Thông minh (3 Khối Chủ Lực: LightGCN + PhoBERT-v2 + Qwen2.5)",
+    version="5.0.0",
     lifespan=lifespan,
 )
 
@@ -41,6 +41,6 @@ def health():
     return {
         "status": "healthy",
         "movies_loaded": len(app_state.engine.movies),
+        "recsys_engine": app_state.engine.lightgcn.engine_name,
         "semantic_engine": app_state.engine.semantic.engine_name,
-        "ncf_engine": app_state.engine.ncf.engine_name,
     }

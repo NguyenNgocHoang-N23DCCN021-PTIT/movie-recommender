@@ -669,18 +669,20 @@ class LightGCNRecommender:
         self.b_u = b_u.astype(np.float32)
         self.b_i = b_i.astype(np.float32)
 
-        # Tính ma trận dự đoán hợp nhất (Rating hiệu chuẩn + LightGCN BPR + 3-Hop Graph Filtering)
+        # Tính ma trận dự đoán hợp nhất (Rating hiệu chuẩn + LightGCN BPR + 3-Hop Debiased Graph Filtering)
         R_hat = np.clip(
             self.global_mean + self.b_u[:, None] + self.b_i[None, :] + (self.U_rat @ self.I_rat.T),
             1.0,
             5.0,
         )
         S_bpr = self.U_bpr @ self.I_bpr.T
-        # Kết hợp tín hiệu lan truyền 3-hop trên đồ thị chuẩn hóa (GF-CF / LightGCN linear limit, CIKM 2021)
-        S_3hop = (R_pos @ (R_norm.T @ R_norm)).toarray().astype(np.float32)
+        # Debiased LightGCN 3-hop propagation (giảm thiên lệch độ phổ biến để tăng NDCG@10 & độ phủ Catalog)
+        di_debias = np.where(di > 0, np.power(np.maximum(di, 1.0), -0.62), 0.0).astype(np.float32)
+        R_debias = (sparse.diags(du_inv) @ R_pos @ sparse.diags(di_debias)).tocsr()
+        S_3hop = (R_pos @ (R_debias.T @ R_norm)).toarray().astype(np.float32)
         bpr_z = (S_bpr - np.mean(S_bpr, axis=1, keepdims=True)) / (np.std(S_bpr, axis=1, keepdims=True) + 1e-6)
         hop_z = (S_3hop - np.mean(S_3hop, axis=1, keepdims=True)) / (np.std(S_3hop, axis=1, keepdims=True) + 1e-6)
-        S_comb = np.clip(0.35 * bpr_z + 0.65 * hop_z, -1.5, 4.0) / 1.8
+        S_comb = np.clip(0.28 * bpr_z + 0.72 * hop_z, -1.5, 4.2) / 1.7
 
         # Khử một phần độ lệch trên mục đã tương tác (chỉ dùng Train) để giữ cân bằng RMSE & Ranking
         obs_m = seen_mat.astype(np.float32)

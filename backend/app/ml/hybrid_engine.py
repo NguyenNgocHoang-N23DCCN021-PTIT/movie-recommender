@@ -1,12 +1,10 @@
 """
-Động cơ Gợi ý Lai Thích Nghi SOTA có Ràng buộc (Constraint-Aware Adaptive Hybrid Engine v4.0) + Explainable AI (XAI):
-- Kết hợp 5 tín hiệu hiện đại:
-  1. Vietnamese Semantic Content-Based (BGE-M3 / Multilingual-E5 / TF-IDF+LSA)
-  2. SOTA Collaborative Ensemble: EASE^R (WWW 2019) + LightGCN (GNN · SIGIR 2020) + SVD + NeuMF
-  3. Vietnamese Review Sentiment Boost (PhoBERT-v2 / UIT-VSFC Ensemble + Aspect NLP)
-  4. Critic + Crowd + Box Office Quality Prior (Metascore + Rotten Tomatoes + TMDB + Log-Revenue)
-  5. Continual Learning v3.0 & Daily Constraints (Time-Decay, Review Bounce, Thompson Bandit, lọc phủ định)
-- Luôn đảm bảo trả về tối thiểu >= 10 phim đề xuất (mặc định 12–15 phim).
+Động cơ Gợi ý Lai Tinh Gọn — Kiến trúc 3 Khối × 1 Model Chủ Lực (CineMind AI v5.0):
+- Khối 1 (RecSys): 1 mô hình đồ thị chủ lực **LightGCN (GNN · SIGIR 2020)** (tự nạp trọng số GPU `lightgcn_pytorch.pt`)
+  kết hợp bộ mã hóa ngữ nghĩa tiếng Việt (**BAAI/bge-m3** / LSA fallback) cho Cold-Start & tìm kiếm tâm trạng,
+  cùng Continual Learning v3.0 (Time-Decay, Review Bounce, Thompson Sampling Bandit, lọc phủ định).
+- Khối 2 (Sentiment NLP): 1 mô hình chủ lực **PhoBERT-base-v2** (tự nạp `phobert_v2_uit_vsfc/` từ Colab, fallback ML CPU).
+- Khối 3 (Local LLM Chatbot & Review): 1 mô hình chủ lực **Ollama Qwen2.5-3B** (hỗ trợ LoRA `cinemind-qwen` + RAG).
 """
 
 from __future__ import annotations
@@ -14,7 +12,7 @@ import math
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
-from app.ml.collaborative import EASERecommender, LightGCNRecommender, NCFRecommender, SVDRecommender
+from app.ml.collaborative import LightGCNRecommender
 from app.ml.continual_learning import (
     build_temporal_signals,
     get_current_time_context,
@@ -38,10 +36,7 @@ class HybridRecommenderEngine:
     def __init__(self):
         self.nlp = VietnameseNLP()
         self.semantic = SemanticMovieIndex()
-        self.svd = SVDRecommender(n_factors=16)
-        self.ncf = NCFRecommender(emb_dim=16, hidden_dim=16, epochs=18)
-        self.ease = EASERecommender(l2_reg=220.0, rating_reg=120.0, rank_blend=0.52)
-        self.lightgcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.50)
+        self.lightgcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
 
         self.movies: List[dict] = []
         self.movie_by_id: Dict[int, dict] = {}
@@ -55,9 +50,6 @@ class HybridRecommenderEngine:
 
         movie_ids = [m["id"] for m in movies]
         self.semantic.fit(movies)
-        self.svd.fit(ratings, movie_ids)
-        self.ncf.fit(ratings, movie_ids)
-        self.ease.fit(ratings, movie_ids)
         self.lightgcn.fit(ratings, movie_ids)
         self.is_fitted = True
 
@@ -187,9 +179,6 @@ class HybridRecommenderEngine:
             if temporal["short_term_items"]
             else {}
         )
-        ncf_scores = self.ncf.predict_all(user_id)
-        svd_scores = self.svd.predict_all(user_id)
-        ease_scores = self.ease.predict_all(user_id)
         gcn_scores = self.lightgcn.predict_all(user_id)
 
         # Tính mức giảm điểm lan tỏa cho các phim quá giống phim vừa bị `review_bounce`
@@ -246,16 +235,8 @@ class HybridRecommenderEngine:
                 else c_long
             )
 
-            has_cf = mid in ease_scores or mid in gcn_scores or mid in svd_scores or mid in ncf_scores
-            if has_cf:
-                cf_score = (
-                    0.42 * ease_scores.get(mid, q_score)
-                    + 0.28 * gcn_scores.get(mid, q_score)
-                    + 0.20 * svd_scores.get(mid, q_score)
-                    + 0.10 * ncf_scores.get(mid, q_score)
-                )
-            else:
-                cf_score = c_score
+            has_cf = mid in gcn_scores
+            cf_score = gcn_scores[mid] if has_cf else c_score
 
             # Thưởng thể loại yêu thích (Onboarding)
             genre_bonus = min(0.95, len(m_genres & preferred_genre_set) * 0.40) if preferred_genre_set else 0.0
@@ -330,8 +311,8 @@ class HybridRecommenderEngine:
                 "exploration_genre": None,
                 "xai_reasons": reasons,
                 "score_breakdown": {
-                    "sota_cf_ease_lightgcn": round(cf_score, 2),
-                    "temporal_semantic": round(c_score, 2),
+                    "lightgcn_gnn": round(cf_score, 2),
+                    "semantic_bgem3_lsa": round(c_score, 2),
                     "context_sentiment": round(sent_bonus + mood_bonus + time_bonus - bounce_pen, 2),
                     "critic_boxoffice_prior": round(q_score, 2),
                 },
@@ -469,9 +450,9 @@ class HybridRecommenderEngine:
             if best_sim > 0.25 and best_title:
                 reasons.append(f"Tương đồng ngữ nghĩa với '{best_title}' mà bạn yêu thích")
 
-        # 2. Lý do Collaborative Filtering (SOTA EASE^R + LightGCN)
+        # 2. Lý do Collaborative Filtering (LightGCN Graph Neural Network)
         if n_inter >= 3 and cf_score >= 4.0:
-            reasons.append("Mạng đồ thị LightGCN & EASE^R phát hiện người có gu giống bạn chấm rất cao")
+            reasons.append("Mạng đồ thị LightGCN phát hiện người có gu điện ảnh giống bạn chấm rất cao")
 
         # 3. Lý do Sentiment từ bình luận tiếng Việt
         matched_sent_genres = [g for g in movie["genres"] if g in pos_review_genres]
@@ -526,9 +507,7 @@ class HybridRecommenderEngine:
                         for sim_mid, sim_val in self.semantic.get_similar_movies(m["id"], top_k=25):
                             ref_bonus[sim_mid] = max(ref_bonus.get(sim_mid, 0.0), sim_val)
 
-        ease_scores = self.ease.predict_all(user_id) if user_id is not None else {}
         gcn_scores = self.lightgcn.predict_all(user_id) if user_id is not None else {}
-        ncf_scores = self.ncf.predict_all(user_id) if user_id is not None else {}
         rated_ids = {mid for mid, _ in (user_ratings or [])}
         dismissed_set = set(dismissed_movie_ids or [])
 
@@ -557,12 +536,7 @@ class HybridRecommenderEngine:
             genre_overlap = len(m_genres & included_set) / max(1, len(included_set)) if included_set else 0.0
             country_match = 1.0 if (country_set and m.get("country") in country_set) else 0.0
             ref_sim = ref_bonus.get(mid, 0.0)
-            cf_pers = (
-                0.5 * ease_scores.get(mid, 3.5)
-                + 0.35 * gcn_scores.get(mid, 3.5)
-                + 0.15 * ncf_scores.get(mid, 3.5)
-            )
-            personal = (cf_pers - 3.0) / 2.0
+            personal = (gcn_scores.get(mid, 3.5) - 3.0) / 2.0
 
             score = (
                 0.35 * sem_sim
