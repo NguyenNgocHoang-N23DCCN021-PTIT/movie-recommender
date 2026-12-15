@@ -25,6 +25,8 @@ class Settings:
 
     USE_TRANSFORMERS: bool = os.getenv("USE_TRANSFORMERS", "false").lower() == "true"
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
+    # Learned Re-Ranker (Gradient Boosting LTR) thay cho trọng số trộn viết tay của Model 2
+    ENABLE_LEARNED_RERANKER: bool = os.getenv("ENABLE_LEARNED_RERANKER", "true").lower() == "true"
     PHOBERT_SENTIMENT_MODEL: str = os.getenv("PHOBERT_SENTIMENT_MODEL", "vinai/phobert-base-v2")
 
 
