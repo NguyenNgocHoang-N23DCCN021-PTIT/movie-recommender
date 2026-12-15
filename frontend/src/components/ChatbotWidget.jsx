@@ -80,6 +80,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
           llmNote: res.llm_note,
           nlp: res.nlp_analysis,
           filteredOut: res.filtered_out_by_negation,
+          suggestedReplies: res.suggested_replies || [],
           movies: res.recommended_movies || [],
         },
       ]);
@@ -215,6 +216,22 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie }) 
                 </div>
               )}
             </div>
+
+            {/* Quick Follow-up Replies when Chatbot asks clarifying questions */}
+            {msg.suggestedReplies?.length > 0 && idx === messages.length - 1 && !loading && (
+              <div className="mt-2 flex flex-wrap gap-1.5 max-w-[95%]">
+                {msg.suggestedReplies.map((sr) => (
+                  <button
+                    key={sr}
+                    type="button"
+                    onClick={() => sendMessage(sr)}
+                    className="text-[11px] px-3 py-1.5 rounded-full bg-violet-500/15 hover:bg-violet-500/30 border border-violet-400/35 text-violet-200 font-medium transition text-left"
+                  >
+                    {sr}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Grounded Clickable Movie Cards */}
             {msg.movies?.length > 0 && (
