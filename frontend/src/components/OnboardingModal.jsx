@@ -29,6 +29,7 @@ export default function OnboardingModal({
   const [excludedGenres, setExcludedGenres] = useState([]);
   const [selectedMovies, setSelectedMovies] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const toggleItem = (list, setter, val) => {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
@@ -36,6 +37,7 @@ export default function OnboardingModal({
 
   const handleFinish = async () => {
     setSaving(true);
+    setError('');
     try {
       const res = await api.saveOnboarding(userId, {
         preferredGenres: selectedGenres,
@@ -46,28 +48,36 @@ export default function OnboardingModal({
       });
       onSaved(res.user, res.message);
       onClose();
+    } catch (err) {
+      setError(`Chưa lưu được khảo sát: ${err.message}. Thử tải lại trang hoặc đăng nhập lại.`);
     } finally {
       setSaving(false);
     }
   };
 
+  // Bỏ qua / đóng: luôn đóng được hộp thoại, kể cả khi máy chủ lỗi
   const handleSkip = async () => {
     setSaving(true);
     try {
       const res = await api.saveOnboarding(userId, { skipped: true });
       onSaved(res.user, res.message);
-      onClose();
+    } catch {
+      // không chặn người dùng: lỗi đã hiện bằng thông báo đỏ
     } finally {
       setSaving(false);
+      onClose();
     }
   };
 
   const handleReset = async () => {
     setSaving(true);
+    setError('');
     try {
       const res = await api.resetUser(userId);
       onSaved(res.user, res.message);
       onClose();
+    } catch (err) {
+      setError(`Chưa reset được: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -163,6 +173,9 @@ export default function OnboardingModal({
             <h3 className="text-base font-bold text-white">
               Câu 2: Những thể loại phim bạn yêu thích nhất? ({selectedGenres.length} đã chọn)
             </h3>
+            {genres.length === 0 && (
+              <p className="text-xs text-amber-300">Chưa tải được danh sách thể loại, hãy kiểm tra backend đang chạy.</p>
+            )}
             <div className="flex flex-wrap gap-2">
               {genres.map((g) => {
                 const active = selectedGenres.includes(g);
@@ -265,6 +278,12 @@ export default function OnboardingModal({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="px-4 py-3 rounded-xl bg-rose-600/15 border border-rose-500/40 text-rose-200 text-xs font-semibold">
+            {error}
           </div>
         )}
 

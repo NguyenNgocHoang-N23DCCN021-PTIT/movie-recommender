@@ -28,6 +28,10 @@ async function request(path, options = {}) {
     } catch {
       msg = (await res.text()) || msg;
     }
+    // Báo lỗi ra giao diện (App hiện thông báo đỏ) thay vì im lặng như trước
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('cinemind-api-error', { detail: { path, status: res.status, message: msg } }));
+    }
     throw new Error(msg);
   }
   return res.json();

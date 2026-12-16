@@ -70,6 +70,8 @@ export default function TodayPreferencesBar({
         ruleText: '',
       });
       onUpdated(res.user, 'Đã cập nhật bộ lọc đề xuất hôm nay!');
+    } catch {
+      // lỗi đã hiện bằng thông báo đỏ
     } finally {
       setSaving(false);
     }
@@ -101,6 +103,8 @@ export default function TodayPreferencesBar({
       setTodayMoods(res.user?.today_moods || []);
       onUpdated(res.user, res.message);
       setRuleInput('');
+    } catch {
+      // lỗi đã hiện bằng thông báo đỏ
     } finally {
       setSaving(false);
     }
@@ -114,6 +118,8 @@ export default function TodayPreferencesBar({
       setTodayMoods([]);
       setRuleInput('');
       onUpdated(res.user, res.message);
+    } catch {
+      // lỗi đã hiện bằng thông báo đỏ
     } finally {
       setSaving(false);
     }
