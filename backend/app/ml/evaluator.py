@@ -13,7 +13,7 @@ from collections import defaultdict
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
-from app.ml.collaborative import LightGCNRecommender
+from app.ml.collaborative import EASERecommender, LightGCNRecommender
 from app.ml.embeddings import SemanticMovieIndex
 from app.ml.learned_ranker import RankingContext, hybrid_blend_scores, make_context_factory, train_reranker_with_stacking
 
@@ -34,6 +34,7 @@ def run_benchmark(
     seed: int = 42,
     behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
     include_reranker: bool = True,
+    ratings_time: Optional[Dict[Tuple[int, int], str]] = None,
 ) -> dict:
     rng = random.Random(seed)
     all_movie_ids = [m["id"] for m in movies]
@@ -54,11 +55,16 @@ def run_benchmark(
                 train_ratings.append((u, m, r))
             train_by_user[u] = list(items)
             continue
-        shuffled = list(items)
-        rng.shuffle(shuffled)
-        split = max(1, int(len(shuffled) * 0.2))
-        test_items = shuffled[:split]
-        tr_items = shuffled[split:]
+        split = max(1, int(len(items) * 0.2))
+        if ratings_time:
+            # Chia THEO THỜI GIAN: 20% lượt chấm mới nhất làm test (mốc trùng -> xáo trộn trong nhóm trùng)
+            ordered = sorted(items, key=lambda it: (ratings_time.get((u, it[0]), ""), rng.random()))
+            test_items, tr_items = ordered[-split:], ordered[:-split]
+        else:
+            shuffled = list(items)
+            rng.shuffle(shuffled)
+            test_items = shuffled[:split]
+            tr_items = shuffled[split:]
         test_by_user[u] = test_items
         train_by_user[u] = tr_items
         for m, r in tr_items:
@@ -183,8 +189,14 @@ def run_benchmark(
             gcn.fit(tr_ratings, all_movie_ids, seed=seed, use_artifact=False, behavior_events=safe_behaviors)
             return gcn
 
-        _base_factory = make_context_factory(movies, semantic, pop_score, _gcn_builder)
+        def _ease_builder(tr_ratings):
+            ease = EASERecommender()
+            ease.fit(tr_ratings, all_movie_ids)
+            return ease
+
+        _base_factory = make_context_factory(movies, semantic, pop_score, _gcn_builder, ease_builder=_ease_builder)
         ranker, reranker_info = train_reranker_with_stacking(movies, train_by_user, _base_factory, seed=seed)
+        ease_full = _ease_builder(train_ratings)
         if ranker.is_fitted:
             # Mô hình nền dùng lúc test = đúng các mô hình đã fit trên toàn bộ TRAIN ở trên
             outer_ctx = RankingContext(
@@ -196,6 +208,8 @@ def run_benchmark(
                 semantic=lambda uid: sem_cache.get(uid, {}),
                 quality_prior=pop_score,
                 hybrid_blend=model2_full_pred,
+                ease_rating=ease_full.predict_rating_all,
+                ease_rank=ease_full.predict_rank_all,
             )
 
             def _rerank(u: int) -> Dict[int, float]:
@@ -204,7 +218,7 @@ def run_benchmark(
 
             results.append(
                 eval_model(
-                    "Model 2 · Full + Learned Re-Ranker (Gradient Boosting LTR)",
+                    "Model 2 · EASE + LightGCN → Learned Re-Ranker (GBDT LTR)",
                     "Model 2 (Full + LTR)",
                     model2_full_pred,
                     rank_user_fn=_rerank,
@@ -220,7 +234,7 @@ def run_benchmark(
             "train_ratings": len(train_ratings),
             "test_ratings": sum(len(v) for v in test_by_user.values()),
             "behavior_events_count": len(safe_behaviors),
-            "split_strategy": "Per-user 80/20 Hold-out",
+            "split_strategy": "Per-user 80/20 theo thời gian (20% mới nhất làm test)" if ratings_time else "Per-user 80/20 Hold-out ngẫu nhiên",
         },
         "models": results,
         "reranker": reranker_info,

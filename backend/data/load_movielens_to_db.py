@@ -256,12 +256,18 @@ def load_real_dataset():
         [(int(uid) + 100, f"ml_user_{int(uid)}", f"MovieLens User #{int(uid)}") for uid in ml_users],
     )
 
+    # Giữ timestamp gốc của MovieLens làm updated_at để có thể chia train/test THEO THỜI GIAN (tránh rò rỉ tương lai)
     rating_rows = [
-        (int(row.userId) + 100, int(row.movieId), float(row.rating))
+        (
+            int(row.userId) + 100,
+            int(row.movieId),
+            float(row.rating),
+            pd.to_datetime(int(row.timestamp), unit="s").strftime("%Y-%m-%d %H:%M:%S"),
+        )
         for row in ratings_df.itertuples(index=False)
     ]
     cur.executemany(
-        "INSERT OR REPLACE INTO ratings (user_id, movie_id, rating) VALUES (?, ?, ?)",
+        "INSERT OR REPLACE INTO ratings (user_id, movie_id, rating, updated_at) VALUES (?, ?, ?, ?)",
         rating_rows,
     )
 

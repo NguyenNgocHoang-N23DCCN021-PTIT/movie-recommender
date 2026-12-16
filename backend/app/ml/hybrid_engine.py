@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from app.config import settings
-from app.ml.collaborative import LightGCNRecommender
+from app.ml.collaborative import EASERecommender, LightGCNRecommender
 from app.ml.continual_learning import (
     build_sequential_transitions,
     build_temporal_signals,
@@ -43,8 +43,9 @@ def format_revenue_short(revenue: int) -> str:
 
 
 class HybridRecommenderEngine:
-    def __init__(self):
-        self.nlp = VietnameseNLP()
+    def __init__(self, nlp: Optional[VietnameseNLP] = None):
+        # Cho phép dùng lại Model 1 (NLP) đã nạp khi huấn luyện lại Model 2 ở luồng nền
+        self.nlp = nlp or VietnameseNLP()
         self.semantic = SemanticMovieIndex()
         self.lightgcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
 
@@ -58,6 +59,7 @@ class HybridRecommenderEngine:
         self.reranker: Optional[LearnedReRanker] = None
         self.reranker_ctx: Optional[RankingContext] = None
         self.reranker_info: Optional[dict] = None
+        self.ease: Optional[EASERecommender] = None
 
     def fit(
         self,
@@ -98,14 +100,20 @@ class HybridRecommenderEngine:
                 gcn.fit(tr_ratings, movie_ids, use_artifact=False, behavior_events=behavior_events)
                 return gcn
 
-            factory = make_context_factory(self.movies, self.semantic, quality, _gcn_builder)
+            def _ease_builder(tr_ratings):
+                ease = EASERecommender()
+                ease.fit(tr_ratings, movie_ids)
+                return ease
+
+            factory = make_context_factory(self.movies, self.semantic, quality, _gcn_builder, ease_builder=_ease_builder)
             ranker, info = train_reranker_with_stacking(self.movies, dict(by_user), factory, n_folds=2, compute_importance=False)
             if not ranker.is_fitted:
                 return
-            # Ngữ cảnh phục vụ: mô hình nền = LightGCN chính đã fit trên toàn bộ dữ liệu
-            self.reranker_ctx = make_context_factory(self.movies, self.semantic, quality, lambda _r: self.lightgcn)(
-                ratings, dict(by_user)
-            )
+            # Ngữ cảnh phục vụ: mô hình nền = LightGCN chính + EASE^R đã fit trên toàn bộ dữ liệu
+            self.ease = _ease_builder(ratings)
+            self.reranker_ctx = make_context_factory(
+                self.movies, self.semantic, quality, lambda _r: self.lightgcn, ease_builder=lambda _r: self.ease
+            )(ratings, dict(by_user))
             self.reranker = ranker
             self.reranker_info = info
         except Exception as exc:  # pragma: no cover - an toàn khi phục vụ
@@ -258,7 +266,9 @@ class HybridRecommenderEngine:
         # Learned Re-Ranker: P(thích) -> thứ hạng phần trăm -> điểm nền [1.5, 4.8]
         ltr_scores: Dict[int, float] = {}
         if self.reranker is not None and self.reranker_ctx is not None and n_inter > 0:
-            cand_ids = [mid for mid in self.movie_by_id if mid not in rated_map]
+            # Giai đoạn 1: ứng viên = top EASE^R ∪ top LightGCN; giai đoạn 2: GBDT chấm điểm
+            pool = set(self.reranker_ctx.candidates(user_id))
+            cand_ids = [mid for mid in self.movie_by_id if mid not in rated_map and (mid in pool or len(pool) < 10)]
             ltr_scores = {
                 mid: 1.5 + 3.3 * pct
                 for mid, pct in percentile_scores(self.reranker.score(self.reranker_ctx, user_id, cand_ids)).items()
