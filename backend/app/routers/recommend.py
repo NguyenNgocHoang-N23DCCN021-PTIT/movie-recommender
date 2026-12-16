@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.database import (
@@ -26,6 +28,7 @@ from app.schemas import (
     NaturalConstraintRequest,
     OnboardingRequest,
 )
+from app.auth import AuthToken, resolve_user_id
 from app.state import app_state
 
 router = APIRouter(prefix="/api/recommend", tags=["Recommendations"])
@@ -87,7 +90,8 @@ def mood_search(payload: MoodSearchRequest):
 
 
 @router.post("/onboarding")
-def save_onboarding(payload: OnboardingRequest):
+def save_onboarding(payload: OnboardingRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     user = get_user_by_id(payload.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
@@ -101,7 +105,7 @@ def save_onboarding(payload: OnboardingRequest):
         skipped=payload.skipped,
     )
     if payload.liked_movie_ids:
-        app_state.retrain()
+        app_state.request_retrain()
 
     updated_user = get_user_by_id(payload.user_id)
     return {
@@ -116,7 +120,8 @@ def save_onboarding(payload: OnboardingRequest):
 
 
 @router.post("/constraints")
-def save_constraints(payload: ConstraintsRequest):
+def save_constraints(payload: ConstraintsRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     user = get_user_by_id(payload.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
@@ -136,7 +141,8 @@ def save_constraints(payload: ConstraintsRequest):
 
 
 @router.post("/constraints/natural")
-def apply_natural_constraint(payload: NaturalConstraintRequest):
+def apply_natural_constraint(payload: NaturalConstraintRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """Cho phép user cũ nhập tự nhiên: 'Không được đề xuất phim kinh dị cho tôi hôm nay, muốn phim chữa lành'."""
     user = get_user_by_id(payload.user_id)
     if not user:
@@ -162,7 +168,8 @@ def apply_natural_constraint(payload: NaturalConstraintRequest):
 
 
 @router.post("/constraints/clear/{user_id}")
-def reset_constraints(user_id: int):
+def reset_constraints(user_id: int, x_auth_token: Optional[str] = AuthToken):
+    user_id = resolve_user_id(user_id, x_auth_token)
     clear_user_constraints(user_id)
     return {
         "status": "ok",
@@ -172,7 +179,8 @@ def reset_constraints(user_id: int):
 
 
 @router.post("/dismiss")
-def dismiss_movie(payload: DismissMovieRequest):
+def dismiss_movie(payload: DismissMovieRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     dismiss_movie_for_user(payload.user_id, payload.movie_id, payload.reason)
     movie = get_movie_by_id(payload.movie_id)
     genres = movie["genres"] if movie else []
@@ -191,9 +199,10 @@ def dismiss_movie(payload: DismissMovieRequest):
 
 
 @router.post("/reset-user/{user_id}")
-def reset_cold_start(user_id: int):
+def reset_cold_start(user_id: int, x_auth_token: Optional[str] = AuthToken):
+    user_id = resolve_user_id(user_id, x_auth_token)
     reset_user_profile(user_id)
-    app_state.retrain()
+    app_state.request_retrain()
     return {
         "status": "ok",
         "user": get_user_by_id(user_id),

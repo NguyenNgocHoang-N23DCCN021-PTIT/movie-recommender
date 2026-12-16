@@ -46,62 +46,24 @@ class MovieRAGChatbot:
                 "error": str(e)[:120],
             }
 
-    @staticmethod
-    def _classify_intent(message: str, nlp_info: dict, history: List[Dict[str, str]]) -> str:
+    _intent_clf = None
+
+    @classmethod
+    def _get_intent_classifier(cls):
+        if cls._intent_clf is None:
+            from app.ml.intent_classifier import IntentClassifier
+
+            cls._intent_clf = IntentClassifier()
+        return cls._intent_clf
+
+    @classmethod
+    def _classify_intent(cls, message: str, nlp_info: dict, history: List[Dict[str, str]]) -> str:
         """
-        Phân loại ý định 3 nhánh (3-Way Intent Routing):
-        1. 'recommend_movie': User đã nêu rõ gu/tâm trạng/thể loại/quốc gia/phim tham chiếu,
-           HOẶC user yêu cầu gợi ý luôn ('gợi ý luôn đi', 'chọn đại', 'theo gu của mình').
-        2. 'clarify_movie': User hỏi tìm phim quá chung chung ('chán quá có phim gì hay không',
-           'gợi ý phim đi', 'xem gì bây giờ') -> chưa vội tung phim, hỏi thêm xem có muốn tư vấn
-           nhanh để hiểu rõ gu trước khi gợi ý không!
-        3. 'chitchat': Trò chuyện bình thường không liên quan tìm phim ('hiểu tôi nói gì không', 'xin chào'...).
+        Phân loại ý định 3 nhánh v2 (xem app/ml/intent_classifier.py):
+        - ML (TF-IDF + LogReg) quyết định tin nhắn có liên quan tới phim không,
+        - slot filling (thể loại, quốc gia, phủ định, phim tham chiếu, thuộc tính) quyết định đã đủ để gợi ý chưa.
         """
-        low = message.lower().strip()
-
-        # Người dùng chủ động bảo gợi ý luôn khỏi cần hỏi thêm
-        force_recommend_triggers = [
-            "gợi ý luôn", "goi y luon", "chọn luôn", "chon luon", "tùy bạn", "tuy ban",
-            "theo gu của mình", "theo gu cua minh", "theo lịch sử", "theo lich su",
-            "khỏi hỏi", "khoi hoi", "đưa luôn", "dua luon", "chọn đại", "chon dai",
-            "cứ gợi ý", "cu goi y",
-        ]
-        if any(kw in low for kw in force_recommend_triggers):
-            return "recommend_movie"
-
-        # Kiểm tra xem user đã cung cấp thông tin đủ cụ thể chưa
-        has_specific_signal = bool(
-            nlp_info.get("included_genres")
-            or nlp_info.get("excluded_genres")
-            or nlp_info.get("moods")
-            or nlp_info.get("countries")
-            or nlp_info.get("referenced_titles")
-        )
-        if has_specific_signal:
-            return "recommend_movie"
-
-        # Các câu hỏi phim chung chung (vague movie queries)
-        movie_triggers = [
-            "phim", "xem gì", "xem gi", "coi gì", "coi gi", "gợi ý", "goi y",
-            "đề xuất", "de xuat", "tư vấn", "tu van", "review", "đánh giá",
-            "movie", "film", "netflix", "bom tấn", "tối nay xem", "cuối tuần xem",
-            "tìm giúp", "tim giup", "có bộ nào", "co bo nao",
-        ]
-        vague_bored_triggers = [
-            "chán quá", "chan qua", "buồn chán", "buon chan", "rảnh quá", "ranh qua",
-            "không biết xem gì", "khong biet xem gi", "không có gì xem", "khong co gi xem",
-            "kiếm gì xem", "kiem gi xem", "kiếm gì coi", "kiem gi coi",
-        ]
-        asks_for_movie = any(kw in low for kw in movie_triggers) or any(kw in low for kw in vague_bored_triggers)
-        if asks_for_movie:
-            # Nếu câu có tên riêng / từ khóa cụ thể dài (VD: hỏi về đạo diễn, diễn viên, giải thưởng) -> recommend
-            deep_detail_kws = ["đạo diễn", "dao dien", "diễn viên", "dien vien", "oscar", "doanh thu", "metascore", "rotten"]
-            if any(kw in low for kw in deep_detail_kws):
-                return "recommend_movie"
-            # Còn lại là hỏi chung chung -> hỏi lại để hiểu rõ gu trước khi gợi ý!
-            return "clarify_movie"
-
-        return "chitchat"
+        return str(cls._get_intent_classifier().predict(message, nlp_info)["intent"])
 
     @staticmethod
     def _format_episodic_memory(user_memories: Optional[List[dict]]) -> str:
@@ -132,7 +94,13 @@ class MovieRAGChatbot:
         target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
 
         # Bước 0: Phân tích NLP trên câu gốc của user & Phân loại Ý định 3 nhánh
-        raw_parsed = self.engine.nlp.parse_query(message, self.engine.known_titles).to_dict()
+        parsed_obj = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        # Tùy chọn: khi luật kém chắc chắn, nhờ Qwen trả JSON theo schema; lỗi/timeout -> giữ kết quả luật
+        if settings.ENABLE_LLM_QUERY_PARSER and parsed_obj.confidence < 0.8:
+            from app.ml.llm_query_parser import refine_with_llm
+
+            parsed_obj = await refine_with_llm(parsed_obj, override_model=override_ollama_model)
+        raw_parsed = parsed_obj.to_dict()
         intent = self._classify_intent(message, raw_parsed, history)
 
         # Nhánh A: Trò chuyện tự do (chitchat) -> trả lời trực tiếp, không ép gợi ý phim

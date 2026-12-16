@@ -388,6 +388,14 @@ def get_all_ratings() -> List[Tuple[int, int, float]]:
     return [(r["user_id"], r["movie_id"], float(r["rating"])) for r in rows]
 
 
+def get_all_ratings_time() -> Dict[Tuple[int, int], str]:
+    """(user_id, movie_id) -> updated_at, dùng để chia train/test theo thời gian trong benchmark."""
+    conn = get_conn()
+    rows = conn.execute("SELECT user_id, movie_id, updated_at FROM ratings").fetchall()
+    conn.close()
+    return {(r["user_id"], r["movie_id"]): str(r["updated_at"] or "") for r in rows}
+
+
 def get_user_ratings(user_id: int) -> List[Tuple[int, float]]:
     conn = get_conn()
     rows = conn.execute("SELECT movie_id, rating FROM ratings WHERE user_id = ?", (user_id,)).fetchall()

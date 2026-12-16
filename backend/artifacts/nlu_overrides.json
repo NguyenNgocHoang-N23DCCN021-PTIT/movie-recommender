@@ -1,0 +1,5 @@
+[
+  {"id": "OV01-nghe-si-viet", "pattern": "(?<!\\w)(trấn thành|thái hòa|ngô thanh vân|victor vũ|kiều minh tuấn|lý hải|tran thanh|thai hoa|ly hai)(?!\\w)", "add_country": ["Việt Nam"], "note": "Nghệ sĩ Việt Nam -> phim Việt Nam (tri thức thực thể, không cần huấn luyện lại)", "enabled": true},
+  {"id": "OV02-dao-dien-han", "pattern": "(?<!\\w)(bong joon-ho|bong joon ho|park chan-wook|park chan wook)(?!\\w)", "add_country": ["Hàn Quốc"], "note": "Đạo diễn Hàn Quốc", "enabled": true},
+  {"id": "OV03-tai-lieu", "pattern": "(?<!\\w)(phim tài liệu|documentary|phim tai lieu)(?!\\w)", "remove_include": ["Tâm lý"], "note": "Phim tài liệu chưa có thể loại riêng trong catalog: không ép vào Tâm lý", "enabled": true}
+]
