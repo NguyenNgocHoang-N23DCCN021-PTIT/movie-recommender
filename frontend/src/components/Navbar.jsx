@@ -37,7 +37,7 @@ export default function Navbar({
               <span className="text-rose-500">AI</span>
             </div>
             <div className="text-[10px] text-slate-400 font-medium tracking-wide hidden sm:block">
-              HYBRID ML • NLP VIỆT
+              Gợi ý phim thông minh
             </div>
           </div>
         </div>
