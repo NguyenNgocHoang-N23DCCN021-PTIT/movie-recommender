@@ -274,7 +274,7 @@ export default function MovieDetailModal({
                   <div className="p-4 rounded-2xl bg-violet-500/10 border border-violet-500/25 space-y-2.5">
                     <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
                       <BrainCircuit className="w-4 h-4" />
-                      Phân rã điểm Hybrid AI (Explainable AI)
+                      Vì sao phim này được gợi ý
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                       {Object.entries(breakdown).map(([k, v]) => (
@@ -522,7 +522,7 @@ export default function MovieDetailModal({
                 <div>
                   <h3 className="font-bold text-white flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-amber-400" />
-                    Chấm điểm & Bình luận Tiếng Việt (Cập nhật ML Real-time)
+                    Chấm điểm & bình luận
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
                     Hệ thống phân tích sắc thái bình luận tiếng Việt để tự động tinh chỉnh gợi ý cho bạn.
@@ -572,7 +572,7 @@ export default function MovieDetailModal({
               {lastSentiment && (
                 <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs flex flex-wrap items-center gap-3">
                   <span className="font-bold text-emerald-300">
-                    Kết quả Vietnamese Sentiment NLP: {lastSentiment.label_vi} ({Math.round(lastSentiment.confidence * 100)}%)
+                    Cảm xúc bình luận: {lastSentiment.label_vi} ({Math.round(lastSentiment.confidence * 100)}%)
                   </span>
                   <span className="text-slate-300">
                     Điểm cảm xúc: <strong>{lastSentiment.score}</strong> → Quy đổi:{' '}

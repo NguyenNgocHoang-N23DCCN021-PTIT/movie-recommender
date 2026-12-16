@@ -14,7 +14,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
     {
       role: 'assistant',
       content:
-        'Xin chào! Mình là **CineMind Concierge** — trợ lý điện ảnh chạy **Ollama Local LLM (100% nội bộ trên máy)** kết hợp **RAG + Hybrid ML (EASE^R & LightGCN) + NLP Tiếng Việt**.\n\nHãy kể cho mình tâm trạng hôm nay hoặc thể loại bạn muốn xem (hoặc muốn tránh), mình sẽ tư vấn phim chuẩn gu nhất cho bạn!',
+        'Xin chào! Mình là trợ lý CineMind. Bạn muốn xem phim gì hôm nay?',
       mode: 'ready',
       movies: [],
     },
@@ -143,7 +143,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
           </div>
           <div>
             <div className="font-bold text-sm text-white flex items-center gap-1.5">
-              CineMind AI Chatbot
+              Trợ lý CineMind
               <span
                 className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                   ollamaStatus?.online
@@ -151,13 +151,13 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
                     : 'bg-amber-500/20 text-amber-300'
                 }`}
               >
-                {ollamaStatus?.online ? 'Ollama Local' : 'Local RAG'}
+                {ollamaStatus?.online ? 'Trực tuyến' : 'Cơ bản'}
               </span>
             </div>
             <div className="text-[11px] text-slate-400">
               {ollamaStatus?.online
                 ? `Model tự chủ trên máy: ${selectedModel}`
-                : 'Ollama đang tắt — dùng Local RAG Grounded'}
+                : 'Đang dùng chế độ trả lời cơ bản'}
             </div>
           </div>
         </div>
@@ -167,7 +167,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
             className={`p-2 rounded-lg transition ${
               showSettings ? 'bg-violet-600 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'
             }`}
-            title="Chọn mô hình Ollama Local LLM"
+            title="Chọn kiểu trả lời"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -186,13 +186,13 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5" />
-              Mô hình Ollama Local LLM (Không cần API Key)
+              Chọn kiểu trả lời
             </div>
             <button
               type="button"
               onClick={refreshOllamaStatus}
               className="text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1"
-              title="Kiểm tra lại Ollama"
+              title="Kiểm tra lại"
             >
               <RefreshCw className="w-3 h-3" /> Làm mới
             </button>
@@ -235,13 +235,13 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
               {msg.nlp?.excluded_genres?.length > 0 && (
                 <div className="mt-2 pt-2 border-t border-white/10 text-[11px] text-rose-300 flex items-center gap-1">
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  NLP đã loại trừ: {msg.nlp.excluded_genres.join(', ')} ({msg.filteredOut} phim)
+                  Đã bỏ qua: {msg.nlp.excluded_genres.join(', ')} ({msg.filteredOut} phim)
                 </div>
               )}
 
               {msg.profileUpdated && (
                 <div className="mt-1.5 text-[11px] text-emerald-300 font-medium">
-                  🔄 Đã đồng bộ gu từ cuộc chat sang Model 2 (Trang chủ Web đã cập nhật!)
+                  🔄 Đã cập nhật gu phim của bạn. Trang chủ đã được làm mới!
                 </div>
               )}
 
@@ -261,7 +261,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
                           ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 font-bold'
                           : 'bg-white/5 border-white/10 text-slate-400 hover:text-emerald-300'
                       }`}
-                      title="Hữu ích — lưu vào Bộ nhớ Episodic Memory cho Model 1"
+                      title="Hữu ích"
                     >
                       <ThumbsUp className="w-3 h-3" /> Đúng ý
                     </button>
@@ -273,7 +273,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
                           ? 'bg-rose-500/25 border-rose-400 text-rose-300 font-bold'
                           : 'bg-white/5 border-white/10 text-slate-400 hover:text-rose-300'
                       }`}
-                      title="Chưa đúng ý — ghi nhận vào tập DPO để cải thiện Model 1"
+                      title="Chưa đúng ý"
                     >
                       <ThumbsDown className="w-3 h-3" /> Chưa ổn
                     </button>
@@ -336,7 +336,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
         {loading && (
           <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#171a29] border border-white/10 text-xs text-slate-300">
             <Sparkles className="w-4 h-4 text-rose-400 animate-spin" />
-            Đang suy luận bằng Ollama Local ({selectedModel}) & RAG...
+            Đang tìm câu trả lời...
           </div>
         )}
         <div ref={bottomRef} />
