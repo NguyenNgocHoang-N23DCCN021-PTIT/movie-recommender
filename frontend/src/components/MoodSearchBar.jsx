@@ -34,7 +34,7 @@ export default function MoodSearchBar({ onSearch, onClear, searchResult, loading
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-rose-400" />
-            Tìm kiếm Phim bằng Ngôn ngữ Tự nhiên & Tâm trạng Tiếng Việt
+            Tìm phim theo tâm trạng của bạn
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Hỗ trợ hiểu ngữ nghĩa tiếng Việt, trích xuất tâm trạng và tự động lọc phủ định (VD: &quot;không kinh dị&quot;, &quot;tránh phim buồn&quot;).
@@ -88,7 +88,7 @@ export default function MoodSearchBar({ onSearch, onClear, searchResult, loading
       {/* Live NLP Parsing Breakdown */}
       {nlp && (
         <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-bold text-violet-300 mr-1">Phân tích NLP Tiếng Việt:</span>
+          <span className="font-bold text-violet-300 mr-1">Hiểu yêu cầu của bạn:</span>
 
           {nlp.moods?.map((m) => (
             <span

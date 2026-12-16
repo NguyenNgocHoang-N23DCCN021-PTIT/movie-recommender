@@ -163,7 +163,7 @@ export default function App() {
     loadRecommendations(activeUserId, recCount);
     setLearningRefreshKey((k) => k + 1);
     api.getUsers().then((r) => setDemoUsers(r.users || []));
-    showToast('Đã cập nhật mô hình Hybrid ML theo tương tác mới của bạn!');
+    showToast('Đã cập nhật gợi ý theo tương tác mới của bạn!');
   };
 
   const handleImplicitFeedback = (eventType, title) => {
@@ -280,7 +280,7 @@ export default function App() {
                     Đề xuất Cá nhân hóa cho {currentUser?.display_name?.split('(')[0]?.trim() || 'bạn'} ({recData?.items?.length || 0} phim)
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Model 2 · Ứng viên EASE ∪ LightGCN → GBDT xếp hạng lại • Đồng bộ với Model 1 (Chatbot) • Luôn ≥ 10 phim
+                    Dựa trên gu xem và đánh giá của bạn • Luôn có ít nhất 10 phim
                   </p>
                 </div>
 
@@ -394,7 +394,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center text-xs text-slate-500">
-        CineMind AI — Kiến trúc 2 mô hình • Model 1: Hiểu câu hỏi, ý định &amp; cảm xúc tiếng Việt (+ Qwen2.5 qua Ollama nếu có) ⇄ Model 2: EASE ∪ LightGCN → GBDT
+        CineMind AI · Gợi ý phim thông minh
       </footer>
 
       {!chatOpen && (
@@ -457,7 +457,7 @@ export default function App() {
           if (signals?.excluded_genres?.length) parts.push(`tránh ${signals.excluded_genres.join(', ')}`);
           if (signals?.moods?.length) parts.push(`tâm trạng ${signals.moods.join(', ')}`);
           showToast(
-            `🔄 Model 1 đã đồng bộ gu (${parts.join(' · ') || 'phiên chat'}) sang Model 2 — trang chủ đã cập nhật!`
+            `🔄 Đã cập nhật gu phim của bạn. Trang chủ đã được làm mới!`
           );
         }}
       />
