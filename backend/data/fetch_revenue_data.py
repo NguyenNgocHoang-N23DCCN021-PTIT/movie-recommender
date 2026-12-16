@@ -1,4 +1,4 @@
-"""
+r"""
 Script tải dữ liệu Doanh thu phòng vé (Box Office Revenue, Budget, Vote Count, Popularity/Trending)
 cho toàn bộ phim trong `cinemind.db` qua TMDB API (bất đồng bộ nhanh trong ~20 giây),
 và cập nhật trực tiếp vào SQLite + cache JSON.

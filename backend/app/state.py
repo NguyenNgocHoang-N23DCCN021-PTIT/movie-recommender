@@ -38,7 +38,6 @@ class AppState:
     def __init__(self):
         self.engine = HybridRecommenderEngine()
         self.chatbot = MovieRAGChatbot(self.engine)
-        self.benchmark_cache: Optional[dict] = None
         self.pending_new_interactions: int = 0
         self.auto_retrain_threshold: int = 10
 
@@ -142,17 +141,11 @@ class AppState:
             "retrain_status": dict(self.retrain_status),
         }
 
-    def run_champion_challenger_retrain(self, trigger: str = "manual") -> dict:
-        """Bấm tay từ Phòng Lab: chạy đồng bộ (người quản trị chủ động chờ kết quả)."""
-        with self._train_lock:
-            return self._champion_challenger(trigger)
-
     def _champion_challenger(self, trigger: str) -> dict:
         movies = get_all_movies()
         ratings = get_all_ratings()
         events = get_all_user_events()
         bm = run_benchmark(movies, ratings, k=10, behavior_events=events, ratings_time=get_all_ratings_time())
-        self.benchmark_cache = bm
 
         proposed = next((m for m in bm["models"] if m["type"] == "Model 2 (Full + LTR)"), None) or next(
             (m for m in bm["models"] if m["type"] == "Model 2 (Full)"), bm["models"][-1]
@@ -198,13 +191,6 @@ class AppState:
             "pending_new_interactions": self.pending_new_interactions,
         }
 
-    def get_benchmark(self, force_refresh: bool = False) -> dict:
-        if self.benchmark_cache is None or force_refresh:
-            self.benchmark_cache = run_benchmark(
-                get_all_movies(), get_all_ratings(), k=10, behavior_events=get_all_user_events(),
-                ratings_time=get_all_ratings_time(),
-            )
-        return self.benchmark_cache
 
 
 app_state = AppState()
