@@ -1,4 +1,4 @@
-"""
+r"""
 Script tải dữ liệu đánh giá từ giới phê bình chuyên gia (Metacritic Metascore, Rotten Tomatoes,
 và Giải thưởng điện ảnh) qua OMDb API bằng cột `imdbId` trong MovieLens `links.csv`,
 sau đó cập nhật thẳng vào cơ sở dữ liệu `backend/data/cinemind.db`.

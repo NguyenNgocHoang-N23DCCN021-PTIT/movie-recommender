@@ -273,10 +273,6 @@ class RuleQueryParser:
         self.overrides_path = overrides_path
         self.overrides = load_overrides(overrides_path)
 
-    def reload_overrides(self) -> int:
-        self.overrides = load_overrides(self.overrides_path)
-        return len(self.overrides)
-
     # ---------- phủ định có phạm vi ----------
     def _negation_scopes(self, tokens: List[str], sentence_noacc: bool) -> List[Tuple[int, int]]:
         scopes: List[Tuple[int, int]] = []
