@@ -132,12 +132,12 @@ def get_movie_rankings(top_n: int = Query(default=12, ge=10, le=20)):
                 "items": trending,
             },
             "box_office": {
-                "title": "Top Doanh Thu Phòng Vé Toàn Cầu",
+                "title": "Top Doanh Thu Phòng Vé Toàn Cầu (dữ liệu mẫu)",
                 "subtitle": "Bảng xếp hạng bom tấn ăn khách nhất lịch sử điện ảnh (Box Office USD)",
                 "items": box_office,
             },
             "critics_choice": {
-                "title": "Top Chuyên Gia Đánh Giá Cao Nhất",
+                "title": "Top Chuyên Gia Đánh Giá Cao Nhất (dữ liệu mẫu)",
                 "subtitle": "Tuyển chọn kiệt tác dẫn đầu Metacritic (Metascore) & Rotten Tomatoes",
                 "items": critics_choice,
             },
@@ -147,7 +147,7 @@ def get_movie_rankings(top_n: int = Query(default=12, ge=10, le=20)):
                 "items": top_rated,
             },
             "oscar_winners": {
-                "title": "Kiệt Tác Đoạt Giải Oscar",
+                "title": "Kiệt Tác Đoạt Giải Oscar (dữ liệu mẫu)",
                 "subtitle": "Những tác phẩm xuất sắc từng chiến thắng tượng vàng Viện Hàn Lâm",
                 "items": oscar_winners,
             },
