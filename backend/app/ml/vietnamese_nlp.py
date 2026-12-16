@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from app.config import ARTIFACTS_DIR, settings
+from app.ml.movie_sentiment import NEG_WORDS, MovieSentimentRules
+from app.ml.movie_sentiment import combine as combine_sentiment
+from app.ml.query_understanding import QueryUnderstanding, RuleQueryParser, tokenize
 
 
 def strip_accents(text: str) -> str:
@@ -31,8 +34,8 @@ def normalize_vi(text: str) -> str:
     return text
 
 
-# Ánh xạ từ khóa tiếng Việt tự nhiên -> Thể loại chuẩn
-GENRE_KEYWORDS: Dict[str, List[str]] = {
+# Ánh xạ từ khóa v1 (giữ để đối chứng). Bản v2 dùng GENRE_LEXICON trong query_understanding.py
+GENRE_KEYWORDS_V1: Dict[str, List[str]] = {
     "Khoa học viễn tưởng": [
         "khoa học viễn tưởng", "sci-fi", "scifi", "viễn tưởng", "vũ trụ",
         "du hành thời gian", "không gian", "đa vũ trụ", "tương lai", "cyberpunk", "robot", "hành tinh",
@@ -136,6 +139,8 @@ COUNTRY_KEYWORDS: Dict[str, List[str]] = {
     "Ấn Độ": ["ấn độ", "bollywood", "an do"],
 }
 
+from app.ml.query_understanding import GENRE_LEXICON as GENRE_KEYWORDS  # noqa: E402  (tương thích ngược)
+
 NEGATION_TRIGGERS = [
     "không có", "không muốn", "không thích", "không phải", "không xem",
     "đừng có", "đừng", "tránh", "né", "loại trừ", "bỏ qua", "không", "ko", "k ", "ít ",
@@ -234,6 +239,12 @@ class VietnameseNLP:
         self._custom_ml_pipeline = None
         self._custom_ml_name: str = ""
         self._phobert_source: str = ""
+        self.query_parser = RuleQueryParser()
+        # Model 1 · cảm xúc miền phim v2: luật theo mệnh đề + ML thích nghi miền (artifacts/vi_sentiment_movie.joblib)
+        self.movie_rules = MovieSentimentRules()
+        self._movie_ml = None
+        self._movie_ml_name = ""
+        self._try_load_movie_ml()
         self._try_load_custom_ml()
         # Tự động nạp PhoBERT-v2 Fine-tuned nếu đã đặt thư mục `backend/artifacts/phobert_v2_uit_vsfc/` hoặc bật USE_TRANSFORMERS
         if (ARTIFACTS_DIR / "phobert_v2_uit_vsfc").exists() or settings.USE_TRANSFORMERS:
@@ -253,6 +264,49 @@ class VietnameseNLP:
             print(f"[VietnameseNLP] Không nạp được {model_path.name}: {e}")
             self._custom_ml_pipeline = None
 
+    def _try_load_movie_ml(self):
+        path = ARTIFACTS_DIR / "vi_sentiment_movie.joblib"
+        if not path.exists():
+            print("[VietnameseNLP] Chưa có vi_sentiment_movie.joblib -> chạy scripts/train_movie_sentiment.py; tạm dùng luật miền phim.")
+            return
+        try:
+            import joblib
+
+            bundle = joblib.load(path)
+            self._movie_ml = bundle["pipeline"]
+            self._movie_ml_name = bundle.get("model_name", "Movie-domain ML")
+        except Exception as e:
+            print(f"[VietnameseNLP] Không nạp được {path.name}: {e}")
+            self._movie_ml = None
+
+    def analyze_sentiment_v2(self, text: str) -> "SentimentResult":
+        """Cảm xúc bình luận phim v2: luật theo mệnh đề (phủ định, tương phản, lóng) + ML thích nghi miền."""
+        rule = self.movie_rules.analyze(text)
+        probs = None
+        if self._movie_ml is not None:
+            try:
+                p = self._movie_ml.predict_proba([" ".join(tokenize(text))])[0]
+                order = list(self._movie_ml.classes_)
+                probs = [float(p[order.index(lab)]) for lab in ("NEG", "NEU", "POS")]
+            except Exception:
+                probs = None
+        label, score, conf = combine_sentiment(rule, probs)
+        label_vi = {"POS": "Tích cực", "NEG": "Tiêu cực", "NEU": "Trung lập"}[label]
+        hits = list(dict.fromkeys(rule["hits"]))
+        neg_hits = [h for h in hits if h.startswith("không ") and not h.startswith("không có gì") or h in NEG_WORDS]
+        pos_hits = [h for h in hits if h not in neg_hits]
+        return SentimentResult(
+            label=label,
+            label_vi=label_vi,
+            score=score,
+            confidence=conf,
+            implied_rating=max(1.0, min(5.0, 3.0 + score * 2.0)),
+            engine=f"Movie-domain v2 (luật mệnh đề + {self._movie_ml_name or 'không ML'})",
+            matched_positive=pos_hits[:5],
+            matched_negative=neg_hits[:5],
+            ml_probabilities=None if probs is None else {k: round(v, 3) for k, v in zip(("NEG", "NEU", "POS"), probs)},
+        )
+
     def _try_load_phobert(self):
         try:
             from transformers import pipeline
@@ -271,93 +325,36 @@ class VietnameseNLP:
             print(f"[VietnameseNLP] Dùng mô hình ML tự huấn luyện + Aspect NLP (chưa nạp PhoBERT: {e})")
             self._phobert_loaded = False
 
-    def parse_query(self, query: str, known_titles: Optional[List[Tuple[str, str]]] = None) -> ParsedQuery:
+    def parse_query(self, query: str, known_titles: Optional[List[Tuple[str, str]]] = None) -> QueryUnderstanding:
         """
-        Phân tích câu truy vấn tiếng Việt tự nhiên:
-        - Tách mệnh đề phủ định (VD: 'không kinh dị', 'tránh phim bạo lực')
-        - Nhận diện tâm trạng (mood), thể loại mong muốn, thể loại loại trừ, quốc gia, và tên phim tham chiếu.
+        Phân tích câu truy vấn tiếng Việt tự nhiên bằng bộ hiểu câu hỏi v2 (query_understanding.py):
+        tách âm tiết + khớp cụm dài nhất, phủ định có phạm vi, khớp không dấu có kiểm soát,
+        ghi đè tri thức và độ tin cậy. Bản v1 (khớp chuỗi con) vẫn giữ ở `parse_query_v1` để so sánh.
         """
+        return self.query_parser.parse(query, known_titles)
+
+    def parse_query_v1(self, query: str, known_titles: Optional[List[Tuple[str, str]]] = None) -> ParsedQuery:
+        """Bản cũ (khớp chuỗi con, phủ định tới hết câu) — chỉ giữ để đối chứng trong báo cáo."""
         raw = query.strip()
         norm = normalize_vi(raw)
-        norm_no_acc = strip_accents(norm)
-
-        # 1. Tách các cụm phủ định
-        negation_pattern = re.compile(
+        pattern = re.compile(
             r"\b(không có|không muốn|không thích|không xem|không phải|đừng có|đừng|tránh|né|loại trừ|không|ko)\b([^,.;!?]+)",
             flags=re.IGNORECASE,
         )
-        neg_clauses = []
+        neg_clauses = [m.group(0).strip() for m in pattern.finditer(norm)]
         positive_text = norm
-        for match in negation_pattern.finditer(norm):
-            clause = match.group(0).strip()
-            neg_clauses.append(clause)
-            positive_text = positive_text.replace(clause, " ")
-
+        for c in neg_clauses:
+            positive_text = positive_text.replace(c, " ")
         neg_text = " ".join(neg_clauses)
-        neg_text_no_acc = strip_accents(neg_text)
-        pos_text_no_acc = strip_accents(positive_text)
 
-        # 2. Nhận diện thể loại bị loại trừ (trong mệnh đề phủ định)
-        excluded_genres: Set[str] = set()
-        for genre, keywords in GENRE_KEYWORDS.items():
-            for kw in keywords:
-                kw_na = strip_accents(kw)
-                if kw in neg_text or kw_na in neg_text_no_acc:
-                    excluded_genres.add(genre)
-                    break
+        def _hit(kws, text):
+            return any(kw in text or strip_accents(kw) in strip_accents(text) for kw in kws)
 
-        # 3. Nhận diện thể loại mong muốn (trong phần khẳng định)
-        included_genres: Set[str] = set()
-        for genre, keywords in GENRE_KEYWORDS.items():
-            if genre in excluded_genres:
-                continue
-            for kw in keywords:
-                kw_na = strip_accents(kw)
-                if kw in positive_text or kw_na in pos_text_no_acc:
-                    included_genres.add(genre)
-                    break
-
-        # 4. Nhận diện tâm trạng (mood)
-        moods: List[str] = []
-        for mood, keywords in MOOD_KEYWORDS.items():
-            for kw in keywords:
-                kw_na = strip_accents(kw)
-                if kw in positive_text or kw_na in pos_text_no_acc:
-                    if mood not in moods:
-                        moods.append(mood)
-                    break
-
-        # 5. Nhận diện quốc gia
-        countries: List[str] = []
-        for country, keywords in COUNTRY_KEYWORDS.items():
-            for kw in keywords:
-                kw_na = strip_accents(kw)
-                if kw in positive_text or kw_na in pos_text_no_acc:
-                    if country not in countries:
-                        countries.append(country)
-                    break
-
-        # 6. Nhận diện tên phim được nhắc tới ("giống Inception", "kiểu Mắt Biếc")
-        referenced_titles: List[str] = []
-        if known_titles:
-            for t_vi, t_en in known_titles:
-                short_vi = t_vi.split("(")[0].strip().lower()
-                short_en = t_en.strip().lower()
-                if len(short_en) >= 4 and (short_en in norm or strip_accents(short_en) in norm_no_acc):
-                    referenced_titles.append(t_vi)
-                elif len(short_vi) >= 4 and (short_vi in norm or strip_accents(short_vi) in norm_no_acc):
-                    referenced_titles.append(t_vi)
-
-        return ParsedQuery(
-            raw_query=raw,
-            normalized_query=norm,
-            moods=moods,
-            included_genres=sorted(included_genres),
-            excluded_genres=sorted(excluded_genres),
-            countries=countries,
-            negation_clauses=neg_clauses,
-            referenced_titles=referenced_titles[:3],
-        )
+        excluded = {g for g, kws in GENRE_KEYWORDS_V1.items() if _hit(kws, neg_text)}
+        included = {g for g, kws in GENRE_KEYWORDS_V1.items() if g not in excluded and _hit(kws, positive_text)}
+        moods = [m for m, kws in MOOD_KEYWORDS.items() if _hit(kws, positive_text)]
+        countries = [c for c, kws in COUNTRY_KEYWORDS.items() if _hit(kws, positive_text)]
+        return ParsedQuery(raw, norm, moods, sorted(included), sorted(excluded), countries, neg_clauses, [])
 
     def analyze_sentiment(self, text: str) -> SentimentResult:
         """Phân tích sắc thái cảm xúc bình luận phim tiếng Việt."""
@@ -399,7 +396,11 @@ class VietnameseNLP:
             except Exception:
                 pass
 
-        # Bộ phân tích cảm xúc tiếng Việt có xử lý ranh giới từ (word boundary), phủ định & cường độ từ
+        # v2 (mặc định): luật miền phim + ML thích nghi miền. Bản v1 bên dưới chỉ chạy khi tắt v2.
+        if settings.SENTIMENT_ENGINE == "v2":
+            return self.analyze_sentiment_v2(cleaned)
+
+        # Bộ phân tích cảm xúc tiếng Việt v1 có xử lý ranh giới từ (word boundary), phủ định & cường độ từ
         norm = normalize_vi(cleaned)
         matched_pos: List[str] = []
         matched_neg: List[str] = []

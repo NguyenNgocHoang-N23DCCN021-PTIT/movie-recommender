@@ -290,7 +290,9 @@ def export_model2_multibehavior(ratings: list, user_events: list):
     out_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(42)
 
-    # 1. Per-user 80/20 Hold-out trên 61.286 ratings MovieLens thật
+    # 1. Per-user 80/20 Hold-out THEO THỜI GIAN: 20% lượt chấm MỚI NHẤT của mỗi user làm test
+    #    (học quá khứ -> đoán tương lai, như khi triển khai thật). Mốc thời gian trùng -> xáo trộn trong nhóm trùng.
+    #    Cần nạp lại DB bằng load_movielens_to_db.py (đã giữ timestamp gốc MovieLens) để có thời gian thật.
     by_user = defaultdict(list)
     for row in ratings:
         by_user[row[0]].append(row)
@@ -300,11 +302,10 @@ def export_model2_multibehavior(ratings: list, user_events: list):
         if len(items) < 5:
             train_rows.extend(items)
             continue
-        shuf = list(items)
-        rng.shuffle(shuf)
-        split = max(1, int(len(shuf) * 0.2))
-        test_rows.extend(shuf[:split])
-        train_rows.extend(shuf[split:])
+        keyed = sorted(items, key=lambda row: (str(row[3] if len(row) > 3 else ""), rng.random()))
+        split = max(1, int(len(keyed) * 0.2))
+        test_rows.extend(keyed[-split:])
+        train_rows.extend(keyed[:-split])
 
     for fname, rows in [("ratings_train.csv", train_rows), ("ratings_test.csv", test_rows)]:
         with (out_dir / fname).open("w", encoding="utf-8", newline="") as f:

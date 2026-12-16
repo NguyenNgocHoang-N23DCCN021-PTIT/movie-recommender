@@ -1,0 +1,8 @@
+{
+  "C": 8.0,
+  "val_macro_f1_uit": 0.7763,
+  "val_macro_f1_movie_weak": 0.9705,
+  "test_acc_uit": 0.8913,
+  "n_uit_train": 11426,
+  "n_movie_weak_train": 3545
+}
