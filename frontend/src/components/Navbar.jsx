@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Sparkles,
-  FlaskConical,
   Compass,
   Trophy,
   MessageSquareText,
@@ -38,7 +37,7 @@ export default function Navbar({
               <span className="text-rose-500">AI</span>
             </div>
             <div className="text-[10px] text-slate-400 font-medium tracking-wide hidden sm:block">
-              HYBRID ML • NLP VIỆT • BOX OFFICE
+              HYBRID ML • NLP VIỆT
             </div>
           </div>
         </div>
@@ -66,17 +65,6 @@ export default function Navbar({
           >
             <Trophy className="w-4 h-4" />
             Bảng Xếp Hạng
-          </button>
-          <button
-            onClick={() => setActiveTab('lab')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition ${
-              activeTab === 'lab'
-                ? 'bg-violet-600 text-white shadow-md shadow-violet-600/25'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <FlaskConical className="w-4 h-4" />
-            Phòng Lab ML & NLP
           </button>
         </nav>
 
@@ -170,14 +158,6 @@ export default function Navbar({
           }`}
         >
           Bảng Xếp Hạng
-        </button>
-        <button
-          onClick={() => setActiveTab('lab')}
-          className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${
-            activeTab === 'lab' ? 'bg-violet-600 text-white' : 'bg-white/5 text-slate-300'
-          }`}
-        >
-          Lab ML & NLP
         </button>
       </div>
     </header>
