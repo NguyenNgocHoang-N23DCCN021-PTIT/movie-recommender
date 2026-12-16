@@ -26,3 +26,6 @@ backend/artifacts/*.pt
 .idea/
 .DS_Store
 Thumbs.db
+
+# Dữ liệu phát sinh khi chạy (phản hồi 👍/👎 của chatbot)
+backend/artifacts/dpo_feedback.jsonl

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Sparkles, MessageSquareText, Trophy } from 'lucide-react';
 import { api, setStoredToken } from './api/client';
 import Navbar from './components/Navbar';
@@ -17,7 +17,10 @@ export default function App() {
   const [demoUsers, setDemoUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [activeUserId, setActiveUserId] = useState(1);
+  // null cho tới khi biết đang xem bằng tài khoản nào (tránh tải nhầm đề xuất của user 1 lúc mở trang)
+  const [activeUserId, setActiveUserId] = useState(null);
+  const activeUserRef = useRef(null);
+  activeUserRef.current = activeUserId;
 
   const [recData, setRecData] = useState(null);
   const [recCount, setRecCount] = useState(12); // Luôn >= 10 phim
@@ -78,6 +81,8 @@ export default function App() {
 
   const loadRecommendations = useCallback(async (uid, k = recCount) => {
     const rRes = await api.getPersonalized(uid, Math.max(10, k));
+    // Bỏ qua kết quả về muộn của tài khoản cũ (đổi tài khoản / tải lại trang khi request trước chưa xong)
+    if (uid !== activeUserRef.current) return rRes;
     setRecData(rRes);
     if (rRes?.user) {
       setCurrentUser(rRes.user);
@@ -94,7 +99,8 @@ export default function App() {
       const demos = me.demo_users || [];
       setDemoUsers(demos);
       if (me.authenticated && me.user) {
-        setIsAuthenticated(true);
+        // Tài khoản demo (kể cả khi đã có phiên) vẫn hiển thị là "Demo" để nhất quán sau khi tải lại trang
+        setIsAuthenticated(!me.user.is_demo);
         setCurrentUser(me.user);
         setActiveUserId(me.user.id);
         if (me.needs_onboarding) {
@@ -123,7 +129,7 @@ export default function App() {
 
   const handleAuthSuccess = (user, authed, needsOnboarding) => {
     setCurrentUser(user);
-    setIsAuthenticated(authed);
+    setIsAuthenticated(authed && !user.is_demo);
     setActiveUserId(user.id);
     setMoodResult(null);
     api.getUsers().then((r) => setDemoUsers(r.users || []));
@@ -362,9 +368,21 @@ export default function App() {
                 Top Phim Trending, Doanh Thu Phòng Vé & Chuyên Gia Bình Chọn
               </h1>
               <p className="text-sm text-slate-400 mt-1">
-                Tổng hợp từ dữ liệu thực tế {rankings?.total_catalog || 999} bộ phim (TMDB Trending & Box Office USD, Metacritic, Rotten Tomatoes, Oscar & IMDb Bayesian Rating).
+                Tổng hợp từ {rankings?.total_catalog || 0} bộ phim trong hệ thống (TMDB Trending & Box Office USD, Metacritic, Rotten Tomatoes, Oscar & IMDb Bayesian Rating).
               </p>
             </div>
+
+            {(() => {
+              const empty = ['box_office', 'critics_choice', 'oscar_winners'].filter((k) => !(charts[k]?.items?.length));
+              if (!empty.length) return null;
+              return (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                  Chưa có dữ liệu cho: {empty.map((k) => charts[k]?.title || k).join(', ')}. Bộ dữ liệu mẫu {rankings?.total_catalog} phim
+                  chưa có doanh thu, điểm chuyên gia và giải Oscar. Nạp bộ 999 phim (MovieLens + TMDB) và chạy
+                  <code className="mx-1">data/fetch_revenue_data.py</code>, <code className="mx-1">data/fetch_critic_scores.py</code> để các bảng này hiện ra.
+                </div>
+              );
+            })()}
 
             <RankingRow chart={charts.trending} variant="trending" onSelectMovie={(mid) => { setDetailMovieId(mid); setDetailRecContext(null); }} />
             <RankingRow chart={charts.box_office} variant="box_office" onSelectMovie={(mid) => { setDetailMovieId(mid); setDetailRecContext(null); }} />
