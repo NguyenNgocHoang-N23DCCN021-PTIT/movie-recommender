@@ -125,10 +125,15 @@ export default function MovieDetailModal({
   };
 
   const handleQuickRate = async (star) => {
+    const prev = selectedStar;
     setSelectedStar(star);
     didPositiveActionRef.current = true;
-    await api.rateMovie(userId, movieId, star);
-    onInteractionSaved();
+    try {
+      await api.rateMovie(userId, movieId, star);
+      onInteractionSaved();
+    } catch {
+      setSelectedStar(prev); // lưu thất bại -> trả lại số sao cũ, lỗi hiện bằng thông báo đỏ
+    }
   };
 
   const handleSubmitReview = async (e) => {
@@ -144,6 +149,8 @@ export default function MovieDetailModal({
       setDetail(refreshed);
       setSelectedStar(refreshed.user_rating || selectedStar);
       onInteractionSaved();
+    } catch {
+      // lỗi đã hiện bằng thông báo đỏ, giữ nguyên nội dung review để người dùng gửi lại
     } finally {
       setSubmitting(false);
     }

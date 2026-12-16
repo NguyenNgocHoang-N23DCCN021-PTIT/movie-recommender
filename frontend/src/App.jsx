@@ -1,8 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Sparkles, Film, Filter, MessageSquareText, Trophy, Search, ArrowDownCircle } from 'lucide-react';
+import { Sparkles, MessageSquareText, Trophy } from 'lucide-react';
 import { api, setStoredToken } from './api/client';
 import Navbar from './components/Navbar';
-import HeroBanner from './components/HeroBanner';
 import MoodSearchBar from './components/MoodSearchBar';
 import TodayPreferencesBar from './components/TodayPreferencesBar';
 import LearningStatusBar from './components/LearningStatusBar';
@@ -12,10 +11,9 @@ import MovieDetailModal from './components/MovieDetailModal';
 import OnboardingModal from './components/OnboardingModal';
 import AuthModal from './components/AuthModal';
 import ChatbotWidget from './components/ChatbotWidget';
-import AnalyticsDashboard from './components/AnalyticsDashboard';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('discover'); // 'discover' | 'charts' | 'lab'
+  const [activeTab, setActiveTab] = useState('discover'); // 'discover' | 'charts'
   const [demoUsers, setDemoUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -25,13 +23,8 @@ export default function App() {
   const [recCount, setRecCount] = useState(12); // Luôn >= 10 phim
   const [rankings, setRankings] = useState(null);
 
-  const [allMovies, setAllMovies] = useState([]);
-  const [totalCatalog, setTotalCatalog] = useState(0);
-  const [catalogLimit, setCatalogLimit] = useState(24);
+  const [allMovies, setAllMovies] = useState([]); // danh sách phim cho câu 4 của khảo sát gu
   const [genres, setGenres] = useState([]);
-  const [selectedGenre, setSelectedGenre] = useState('Tất cả');
-  const [selectedSort, setSelectedSort] = useState('popularity');
-  const [catalogSearch, setCatalogSearch] = useState('');
 
   const [moodResult, setMoodResult] = useState(null);
   const [moodLoading, setMoodLoading] = useState(false);
@@ -42,12 +35,46 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [toastError, setToastError] = useState(false);
   const [learningRefreshKey, setLearningRefreshKey] = useState(0);
 
-  const showToast = (msg) => {
+  const showToast = (msg, isError = false) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3800);
+    setToastError(isError);
+    setTimeout(() => setToast(''), isError ? 6000 : 3800);
   };
+
+  // Lỗi từ API (401, 500...) hiện thành thông báo đỏ, không còn bị "nuốt" im lặng
+  useEffect(() => {
+    const onApiError = (e) => {
+      const { status, message } = e.detail || {};
+      if (status === 401) {
+        showToast('Phiên đăng nhập đã hết hạn. Hãy tải lại trang hoặc đăng nhập lại.', true);
+      } else {
+        showToast(`Lỗi máy chủ: ${message || status}`, true);
+      }
+    };
+    window.addEventListener('cinemind-api-error', onApiError);
+    return () => window.removeEventListener('cinemind-api-error', onApiError);
+  }, []);
+
+  // Chế độ Demo: backend chỉ cho GHI (khảo sát gu, chấm sao, ẩn phim, bộ lọc...) khi có token phiên.
+  // Trước đây chế độ Demo không có token -> mọi thao tác ghi bị 401 và khảo sát gu bị kẹt.
+  // Nay tự mở phiên demo cho tài khoản demo đang xem.
+  const startDemoSession = useCallback(async (demoUser) => {
+    try {
+      const res = await api.demoLogin(demoUser.id);
+      setStoredToken(res.token);
+      setCurrentUser(res.user);
+      setActiveUserId(res.user.id);
+      return res;
+    } catch {
+      setStoredToken('');
+      setCurrentUser(demoUser);
+      setActiveUserId(demoUser.id);
+      return null;
+    }
+  }, []);
 
   const loadRecommendations = useCallback(async (uid, k = recCount) => {
     const rRes = await api.getPersonalized(uid, Math.max(10, k));
@@ -76,11 +103,10 @@ export default function App() {
       } else {
         setIsAuthenticated(false);
         const firstDemo = demos[0] || { id: 1, display_name: 'Minh Anh', username: 'minh_anh', rating_count: 14 };
-        setCurrentUser(firstDemo);
-        setActiveUserId(firstDemo.id);
+        startDemoSession(firstDemo);
       }
     });
-  }, []);
+  }, [startDemoSession]);
 
   useEffect(() => {
     if (activeUserId) {
@@ -90,17 +116,10 @@ export default function App() {
 
   useEffect(() => {
     api
-      .getMovies({
-        genre: selectedGenre !== 'Tất cả' ? selectedGenre : undefined,
-        sort: selectedSort,
-        q: catalogSearch.trim() || undefined,
-        limit: catalogLimit,
-      })
-      .then((m) => {
-        setAllMovies(m.movies || []);
-        setTotalCatalog(m.total || 0);
-      });
-  }, [selectedGenre, selectedSort, catalogSearch, catalogLimit]);
+      .getMovies({ sort: 'popularity', limit: 30 })
+      .then((m) => setAllMovies(m.movies || []))
+      .catch(() => setAllMovies([]));
+  }, []);
 
   const handleAuthSuccess = (user, authed, needsOnboarding) => {
     setCurrentUser(user);
@@ -118,8 +137,8 @@ export default function App() {
     await api.logout();
     setStoredToken('');
     setIsAuthenticated(false);
-    const fallback = demoUsers[0] || { id: 1 };
-    setActiveUserId(fallback.id);
+    const fallback = demoUsers[0] || { id: 1, display_name: 'Minh Anh', username: 'minh_anh' };
+    await startDemoSession(fallback);
     setMoodResult(null);
     showToast('Đã đăng xuất — chuyển về chế độ xem Demo.');
   };
@@ -157,13 +176,16 @@ export default function App() {
   };
 
   const handleDismissMovie = async (movieId, title) => {
-    await api.dismissMovie(activeUserId, movieId);
+    try {
+      await api.dismissMovie(activeUserId, movieId);
+    } catch {
+      return; // lỗi đã hiện bằng thông báo đỏ
+    }
     loadRecommendations(activeUserId, recCount);
     setLearningRefreshKey((k) => k + 1);
     showToast(`Đã ẩn "${title}" — AI đã thay thế phim mới vào danh sách đề xuất!`);
   };
 
-  const featuredItem = recData?.items?.[0];
   const charts = rankings?.charts;
   const isNewUser = (recData?.interaction_count || 0) === 0;
 
@@ -183,17 +205,6 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10">
         {activeTab === 'discover' && (
           <>
-            {/* Hero Featured Recommendation */}
-            <HeroBanner
-              featuredItem={featuredItem}
-              profileStage={recData?.profile_stage}
-              adaptiveWeights={recData?.adaptive_weights}
-              onOpenDetail={(mid, ctx) => {
-                setDetailMovieId(mid);
-                setDetailRecContext(ctx);
-              }}
-              onOpenChat={() => setChatOpen(true)}
-            />
 
             {/* Cold-Start Prompt Banner for new / 0-rating user */}
             {isNewUser && (
@@ -263,7 +274,7 @@ export default function App() {
                     Đề xuất Cá nhân hóa cho {currentUser?.display_name?.split('(')[0]?.trim() || 'bạn'} ({recData?.items?.length || 0} phim)
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Model 2 · Multi-Behavior LightGCN (Ratings + Hành vi Web/Chat/Review) • Đồng bộ tức thời với Model 1 (Chatbot) • Luôn ≥ 10 phim
+                    Model 2 · Ứng viên EASE ∪ LightGCN → GBDT xếp hạng lại • Đồng bộ với Model 1 (Chatbot) • Luôn ≥ 10 phim
                   </p>
                 </div>
 
@@ -315,28 +326,12 @@ export default function App() {
               </div>
             </section>
 
-            {/* Real-world Curated Top Charts Carousels (Netflix / Box Office Mojo / Metacritic / IMDb style) */}
+            {/* Trang chủ chỉ giữ 2 bảng: Top Trending Hiện Tại + Top Khán Giả Yêu Thích Nhất */}
             {charts && (
               <div className="space-y-10 pt-4 border-t border-white/10">
                 <RankingRow
                   chart={charts.trending}
                   variant="trending"
-                  onSelectMovie={(mid) => {
-                    setDetailMovieId(mid);
-                    setDetailRecContext(null);
-                  }}
-                />
-                <RankingRow
-                  chart={charts.box_office}
-                  variant="box_office"
-                  onSelectMovie={(mid) => {
-                    setDetailMovieId(mid);
-                    setDetailRecContext(null);
-                  }}
-                />
-                <RankingRow
-                  chart={charts.critics_choice}
-                  variant="critics_choice"
                   onSelectMovie={(mid) => {
                     setDetailMovieId(mid);
                     setDetailRecContext(null);
@@ -353,74 +348,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Full 999-Movie Catalog with Search, Genre & Sort */}
-            <section className="space-y-4 pt-6 border-t border-white/10">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-                  <Film className="w-5 h-5 text-violet-400" />
-                  Kho Phim Tiếng Việt ({totalCatalog} phim)
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={catalogSearch}
-                      onChange={(e) => setCatalogSearch(e.target.value)}
-                      placeholder="Tìm tên phim, đạo diễn..."
-                      className="pl-8 pr-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 w-48"
-                    />
-                  </div>
-                  <Filter className="w-4 h-4 text-slate-400 hidden sm:block" />
-                  <select
-                    value={selectedGenre}
-                    onChange={(e) => setSelectedGenre(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-200 focus:outline-none"
-                  >
-                    <option value="Tất cả" className="bg-[#12141f]">Tất cả thể loại</option>
-                    {genres.map((g) => (
-                      <option key={g} value={g} className="bg-[#12141f]">{g}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={selectedSort}
-                    onChange={(e) => setSelectedSort(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-200 focus:outline-none"
-                  >
-                    <option value="popularity" className="bg-[#12141f]">Sắp xếp: Trending</option>
-                    <option value="revenue" className="bg-[#12141f]">Sắp xếp: Doanh thu cao nhất</option>
-                    <option value="critics" className="bg-[#12141f]">Sắp xếp: Chuyên gia (Metascore)</option>
-                    <option value="rating" className="bg-[#12141f]">Sắp xếp: Điểm khán giả</option>
-                    <option value="year" className="bg-[#12141f]">Sắp xếp: Mới phát hành</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                {allMovies.map((m) => (
-                  <MovieCard
-                    key={m.id}
-                    item={m}
-                    onSelect={(mid) => {
-                      setDetailMovieId(mid);
-                      setDetailRecContext(null);
-                    }}
-                  />
-                ))}
-              </div>
-
-              {allMovies.length < totalCatalog && (
-                <div className="text-center pt-2">
-                  <button
-                    onClick={() => setCatalogLimit((l) => l + 24)}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-bold text-slate-200 transition"
-                  >
-                    <ArrowDownCircle className="w-4 h-4 text-rose-400" />
-                    Xem thêm phim ({allMovies.length}/{totalCatalog})
-                  </button>
-                </div>
-              )}
-            </section>
           </>
         )}
 
@@ -446,13 +373,10 @@ export default function App() {
             <RankingRow chart={charts.oscar_winners} variant="oscar_winners" onSelectMovie={(mid) => { setDetailMovieId(mid); setDetailRecContext(null); }} />
           </div>
         )}
-
-        {/* ML & NLP Lab Tab */}
-        {activeTab === 'lab' && <AnalyticsDashboard userId={activeUserId} />}
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center text-xs text-slate-500">
-        CineMind AI — Kiến trúc 2 Mô hình Khép kín • Model 1: Qwen2.5 Multi-Task NLP &amp; Chatbot (Ollama) ⇄ Model 2: Multi-Behavior LightGCN RecSys
+        CineMind AI — Kiến trúc 2 mô hình • Model 1: Hiểu câu hỏi, ý định &amp; cảm xúc tiếng Việt (+ Qwen2.5 qua Ollama nếu có) ⇄ Model 2: EASE ∪ LightGCN → GBDT
       </footer>
 
       {!chatOpen && (
@@ -521,8 +445,12 @@ export default function App() {
       />
 
       {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-2xl">
-          ✓ {toast}
+        <div
+          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-5 py-3 rounded-2xl text-white text-xs sm:text-sm font-bold shadow-2xl ${
+            toastError ? 'bg-rose-700' : 'bg-emerald-600'
+          }`}
+        >
+          {toastError ? '⚠ ' : '✓ '}{toast}
         </div>
       )}
     </div>
