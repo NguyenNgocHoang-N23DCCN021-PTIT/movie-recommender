@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Tuple
 
 from app.config import DB_PATH
 from app.ml.vietnamese_nlp import VietnameseNLP
-from data.seed_dataset import MOVIES_DATA, generate_synthetic_interactions
+from data.seed_dataset import MOVIES_DATA, generate_synthetic_interactions, sample_critic_fields
 
 
 def get_conn() -> sqlite3.Connection:
@@ -231,13 +231,14 @@ def _seed_data(conn: sqlite3.Connection):
     nlp = VietnameseNLP()
 
     for m in MOVIES_DATA:
+        sf = sample_critic_fields(m)
         cur.execute(
             """
             INSERT OR REPLACE INTO movies
             (id, title_vi, title_en, year, runtime, genres, director, cast_list, moods,
              overview_vi, poster_url, backdrop_url, vote_average, popularity, country,
-             revenue, vote_count, trending_score)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             revenue, vote_count, trending_score, metascore, rotten_tomatoes, awards, budget)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 m["id"],
@@ -255,9 +256,13 @@ def _seed_data(conn: sqlite3.Connection):
                 m["vote_average"],
                 m["popularity"],
                 m["country"],
-                int(m.get("revenue", 0)),
+                sf["revenue"],
                 int(m.get("vote_count", 1500)),
                 float(m.get("popularity", 80.0)),
+                sf["metascore"],
+                sf["rotten_tomatoes"],
+                sf["awards"],
+                sf["budget"],
             ),
         )
 
