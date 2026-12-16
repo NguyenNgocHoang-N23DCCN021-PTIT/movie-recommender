@@ -13,7 +13,6 @@ from app.database import (
     upsert_rating,
 )
 from app.ml.continual_learning import (
-    EVENT_SPECS,
     build_temporal_signals,
     get_current_time_context,
     get_event_spec,

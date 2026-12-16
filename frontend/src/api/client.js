@@ -145,7 +145,7 @@ export const api = {
       body: JSON.stringify({ user_id: userId, movie_id: movieId, content, rating }),
     }),
 
-  // Chatbot (Model 1: Ollama Local LLM + Episodic Memory / DPO Feedback) & Lab
+  // Chatbot (Model 1: Ollama Local LLM + Episodic Memory / DPO Feedback)
   getOllamaStatus: () => request('/chat/ollama-status'),
   chat: (userId, message, history = [], ollamaModel = null) =>
     request('/chat', {
@@ -169,22 +169,5 @@ export const api = {
         movie_id: movieId,
         comment,
       }),
-    }),
-  getChatFeedbackStats: (userId = 1) => request(`/chat/feedback-stats?user_id=${userId}`),
-  getIntelligenceGrowth: (userId = 1) => request(`/analytics/intelligence-growth?user_id=${userId}`),
-  getBenchmark: (refresh = false) => request(`/analytics/benchmark?refresh=${refresh}`),
-  getSentimentBenchmark: () => request('/analytics/sentiment-benchmark'),
-  getModelVersions: () => request('/analytics/model-versions'),
-  retrainChampionChallenger: () =>
-    request('/analytics/retrain-champion-challenger', { method: 'POST' }),
-  testSentiment: (text) =>
-    request('/analytics/test-sentiment', {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-    }),
-  testNlpParse: (query) =>
-    request('/analytics/test-nlp-parse', {
-      method: 'POST',
-      body: JSON.stringify({ query }),
     }),
 };

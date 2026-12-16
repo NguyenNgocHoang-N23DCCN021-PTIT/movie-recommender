@@ -155,8 +155,3 @@ def submit_chat_feedback(payload: ChatFeedbackRequest, x_auth_token: Optional[st
             else "📝 Đã ghi nhận phản hồi 👎 và cập nhật tập cặp DPO để tinh chỉnh Model 1 tốt hơn!"
         ),
     }
-
-
-@router.get("/feedback-stats")
-def chat_feedback_stats(user_id: int = 1):
-    return get_chat_feedback_stats(user_id)

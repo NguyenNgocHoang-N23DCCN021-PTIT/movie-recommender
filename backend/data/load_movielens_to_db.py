@@ -1,4 +1,4 @@
-"""
+r"""
 Nạp toàn bộ dữ liệu thật từ MovieLens 100K + TMDB tiếng Việt (`movielens_tmdb_vi.json` & `ratings.csv`)
 vào cơ sở dữ liệu `backend/data/cinemind.db`.
 
