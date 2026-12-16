@@ -127,12 +127,12 @@ async def chat_with_concierge(payload: ChatRequest, x_auth_token: Optional[str] 
 
 @router.post("/feedback")
 def submit_chat_feedback(payload: ChatFeedbackRequest, x_auth_token: Optional[str] = AuthToken):
-    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """
     ĐỀ XUẤT 1 — Ghi nhận phản hồi 👍 (+1) / 👎 (-1) cho câu trả lời Chatbot & AI Review của Model 1:
     - 👍: Lưu vào Episodic Memory để Model 1 tự thích nghi phong cách giao tiếp ở các lượt sau.
     - 👎: Lưu để tạo cặp (chosen 👍, rejected 👎) xuất ra `backend/artifacts/dpo_feedback.jsonl` cho DPO Fine-tuning.
     """
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     saved = insert_chat_feedback(
         user_id=payload.user_id,
         prompt=payload.prompt,

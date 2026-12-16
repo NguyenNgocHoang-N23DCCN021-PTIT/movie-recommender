@@ -142,15 +142,17 @@ def save_constraints(payload: ConstraintsRequest, x_auth_token: Optional[str] = 
 
 @router.post("/constraints/natural")
 def apply_natural_constraint(payload: NaturalConstraintRequest, x_auth_token: Optional[str] = AuthToken):
-    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """Cho phép user cũ nhập tự nhiên: 'Không được đề xuất phim kinh dị cho tôi hôm nay, muốn phim chữa lành'."""
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     user = get_user_by_id(payload.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
     parsed = app_state.engine.parse_constraint_rule(payload.rule_text)
     merged_excluded = sorted(set(user.get("excluded_genres", [])) | set(parsed["excluded_genres"]))
-    merged_moods = sorted(set(parsed["today_moods"])) if parsed["today_moods"] else user.get("today_moods", [])
+    # "muốn xem phim hài" -> ưu tiên thể loại Hài hước hôm nay (trước đây thể loại muốn xem bị bỏ qua)
+    wanted = set(parsed["today_moods"]) | set(parsed["included_genres"])
+    merged_moods = sorted(wanted) if wanted else user.get("today_moods", [])
 
     update_user_constraints(
         user_id=payload.user_id,

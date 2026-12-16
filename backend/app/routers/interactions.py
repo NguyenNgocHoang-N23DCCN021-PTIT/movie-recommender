@@ -51,7 +51,6 @@ def _record_event_and_bandit(user_id: int, movie_id: int, event_type: str, dwell
 
 @router.post("/event")
 def track_implicit_event(payload: UserEventRequest, x_auth_token: Optional[str] = AuthToken):
-    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """
     Ghi nhận hành vi ngầm theo thời gian thực:
     - `view_detail`: mở xem chi tiết phim (+0.25)
@@ -59,6 +58,7 @@ def track_implicit_event(payload: UserEventRequest, x_auth_token: Optional[str] 
     - `review_bounce`: mở xem review phim rồi bấm X đóng ra không đánh giá/chọn -> tín hiệu KHÔNG THÍCH (-0.65)!
     - `quick_bounce`: mở chi tiết rồi đóng ngay <5s (-0.30)
     """
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     res = _record_event_and_bandit(
         user_id=payload.user_id,
         movie_id=payload.movie_id,
