@@ -1235,3 +1235,24 @@ def generate_synthetic_interactions(seed: int = 42, num_synthetic_users: int = 2
                 reviews.append((uid, mid, txt, rating))
 
     return users, ratings, reviews
+
+
+def sample_critic_fields(m: dict) -> dict:
+    """Dữ liệu MẪU (không phải số liệu thật) cho Metascore, Rotten Tomatoes, Oscar, doanh thu, ngân sách.
+
+    Sinh theo công thức, xác định theo id và điểm vote_average để kết quả luôn giống nhau.
+    Giao diện gắn nhãn "(dữ liệu mẫu)" trên các biểu đồ dùng các trường này.
+    """
+    mid = int(m["id"])
+    va = float(m.get("vote_average", 7.5))
+    pop = float(m.get("popularity", 80.0))
+    metascore = max(30, min(99, round(va * 10 + ((mid * 7) % 11) - 5)))
+    rotten = max(20, min(100, round(va * 10 + ((mid * 5) % 9) - 4)))
+    revenue = int(pop * 10_000_000 * (1 + (mid % 5) / 5))
+    return {
+        "metascore": metascore,
+        "rotten_tomatoes": rotten,
+        "awards": "Won 1 Oscar (dữ liệu mẫu)" if va >= 8.3 else "",
+        "revenue": revenue,
+        "budget": int(revenue * 0.3),
+    }
