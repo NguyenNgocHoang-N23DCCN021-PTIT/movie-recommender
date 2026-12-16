@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from app.ml.query_understanding import PhraseMatcher, has_diacritics, strip_accents, tokenize
+from app.ml.query_understanding import PhraseMatcher, has_diacritics, tokenize
 
 POS_WORDS: Dict[str, float] = {
     # chuẩn
@@ -160,7 +160,6 @@ class MovieSentimentRules:
         pos = neg = 0.0
         hits: List[str] = []
         per_clause = []
-        n = len(clauses)
         for idx, (toks, after_contrast) in enumerate(clauses):
             cs = self.score_clause(toks, noacc)
             per_clause.append(cs)

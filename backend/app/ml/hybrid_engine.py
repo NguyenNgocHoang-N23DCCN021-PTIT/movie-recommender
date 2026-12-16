@@ -29,7 +29,8 @@ from app.ml.learned_ranker import (
     percentile_scores,
     train_reranker_with_stacking,
 )
-from app.ml.vietnamese_nlp import ParsedQuery, VietnameseNLP
+from app.ml.query_understanding import QueryUnderstanding
+from app.ml.vietnamese_nlp import VietnameseNLP
 
 
 def format_revenue_short(revenue: int) -> str:
@@ -611,7 +612,7 @@ class HybridRecommenderEngine:
         top_k: int = 12,
     ) -> dict:
         effective_top_k = max(10, top_k)
-        parsed: ParsedQuery = self.nlp.parse_query(query, self.known_titles)
+        parsed: QueryUnderstanding = self.nlp.parse_query(query, self.known_titles)
 
         vec_hits = dict(self.semantic.search_by_text(query, top_k=len(self.movies)))
 

@@ -67,10 +67,6 @@ class ChatRequest(BaseModel):
     ollama_model: Optional[str] = None
 
 
-class SentimentTestRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=1000)
-
-
 class AIReviewRequest(BaseModel):
     user_id: int = 1
     perspective: str = Field(default="both")  # "both" | "critic" | "audience"

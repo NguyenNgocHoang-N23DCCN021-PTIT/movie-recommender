@@ -208,30 +208,6 @@ def per_user_split(
     return train, held
 
 
-def temporal_user_split(
-    by_user_time: Dict[int, List[Tuple[int, float, str]]],
-    test_frac: float = 0.2,
-    min_items: int = 5,
-    seed: int = 42,
-) -> Tuple[Dict[int, List[Tuple[int, float]]], Dict[int, List[Tuple[int, float]]]]:
-    """Chia theo THỜI GIAN cho từng user: 20% tương tác MỚI NHẤT làm test (giống triển khai thật:
-    học quá khứ, đoán tương lai). Mốc thời gian trùng nhau -> xáo trộn ngẫu nhiên trong nhóm trùng
-    (dữ liệu demo chỉ có 3 mốc thời gian, nên phần trùng được xử lý công bằng chứ không theo thứ tự id)."""
-    rng = random.Random(seed)
-    train, held = {}, {}
-    for u, items in by_user_time.items():
-        pairs = [(m, r) for m, r, _ in items]
-        if len(items) < min_items:
-            train[u] = pairs
-            continue
-        keyed = [(str(t or ""), rng.random(), m, r) for m, r, t in items]
-        keyed.sort()
-        k = max(1, int(len(keyed) * test_frac))
-        train[u] = [(m, r) for _, _, m, r in keyed[:-k]]
-        held[u] = [(m, r) for _, _, m, r in keyed[-k:]]
-    return train, held
-
-
 class LearnedReRanker:
     """Gradient Boosting re-ranker học P(user thích phim | đặc trưng từ các mô hình nền)."""
 

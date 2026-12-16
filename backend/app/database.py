@@ -174,18 +174,6 @@ def init_db(force_reseed: bool = False):
             comment TEXT DEFAULT '',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
-
-        CREATE TABLE IF NOT EXISTS intelligence_snapshots (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            interaction_step INTEGER DEFAULT 0,
-            hit_rate_pct REAL DEFAULT 0.0,
-            bounce_rate_pct REAL DEFAULT 0.0,
-            chat_satisfaction_pct REAL DEFAULT 0.0,
-            drift_score REAL DEFAULT 0.0,
-            maturity_pct INTEGER DEFAULT 0,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
         """
     )
     conn.commit()
@@ -972,35 +960,3 @@ def export_dpo_feedback_jsonl(out_path) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(lines)
-
-
-def insert_intelligence_snapshot(
-    user_id: int,
-    interaction_step: int,
-    hit_rate_pct: float,
-    bounce_rate_pct: float,
-    chat_satisfaction_pct: float,
-    drift_score: float,
-    maturity_pct: int,
-):
-    conn = get_conn()
-    conn.execute(
-        """
-        INSERT INTO intelligence_snapshots
-            (user_id, interaction_step, hit_rate_pct, bounce_rate_pct, chat_satisfaction_pct, drift_score, maturity_pct)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (user_id, interaction_step, hit_rate_pct, bounce_rate_pct, chat_satisfaction_pct, drift_score, maturity_pct),
-    )
-    conn.commit()
-    conn.close()
-
-
-def get_intelligence_snapshots(user_id: int, limit: int = 30) -> List[dict]:
-    conn = get_conn()
-    rows = conn.execute(
-        "SELECT * FROM intelligence_snapshots WHERE user_id = ? ORDER BY id ASC LIMIT ?",
-        (user_id, limit),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
