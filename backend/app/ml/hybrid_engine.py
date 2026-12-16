@@ -350,7 +350,8 @@ class HybridRecommenderEngine:
             # Thưởng tâm trạng hôm nay / khảo sát
             mood_bonus = 0.0
             if active_mood_set:
-                mood_bonus = min(0.90, len(m_moods & today_mood_set) * 0.45 + len(m_moods & active_mood_set) * 0.22)
+                # "Ưu tiên hôm nay" có thể là tâm trạng (chữa lành...) hoặc thể loại (Hài hước...) từ câu tự nhiên
+                mood_bonus = min(0.90, len((m_moods | m_genres) & today_mood_set) * 0.45 + len(m_moods & active_mood_set) * 0.22)
 
             # Thưởng ngữ cảnh thời điểm (Time-of-Day / Day-of-Week + thói quen khung giờ của user)
             time_bonus = 0.0
@@ -543,7 +544,7 @@ class HybridRecommenderEngine:
         m_moods = set(movie.get("moods", []))
 
         # 0. Lý do khớp tâm trạng hôm nay
-        matched_today = sorted(m_moods & today_mood_set)
+        matched_today = sorted((m_moods | m_genres) & today_mood_set)
         if matched_today:
             reasons.append(f"Hợp tâm trạng hôm nay bạn chọn: {', '.join(matched_today[:2])}")
 
