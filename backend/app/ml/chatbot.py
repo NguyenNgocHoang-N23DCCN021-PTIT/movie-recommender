@@ -610,7 +610,7 @@ class MovieRAGChatbot:
             c_verdict = "Một bộ phim có chất lượng chuyên môn vững vàng, ghi điểm nhờ cách kể chuyện mạch lạc và diễn xuất thuyết phục."
         else:
             c_tier = "tác phẩm thiên về giải trí và trải nghiệm thị giác hơn là tính hàn lâm"
-            c_headline = f"Đánh giá khách quan: Giải trí ổn định nhưng còn tranh cãi về chiều sâu"
+            c_headline = "Đánh giá khách quan: Giải trí ổn định nhưng còn tranh cãi về chiều sâu"
             c_verdict = "Dù không phải tác phẩm chiều lòng giới phê bình khó tính nhất, phim vẫn hoàn thành tròn trịa vai trò giải trí theo đúng thể loại."
 
         award_sentence = (
