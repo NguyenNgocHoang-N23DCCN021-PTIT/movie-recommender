@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter
 
 from app.config import ARTIFACTS_DIR
@@ -15,6 +17,7 @@ from app.database import (
 )
 from app.ml.continual_learning import get_current_time_context, get_event_spec
 from app.schemas import ChatFeedbackRequest, ChatRequest
+from app.auth import AuthToken, optional_user_id, resolve_user_id
 from app.state import app_state
 
 router = APIRouter(prefix="/api/chat", tags=["Model 1 · Local LLM Chatbot & NLP"])
@@ -27,7 +30,8 @@ async def get_ollama_status():
 
 
 @router.post("")
-async def chat_with_concierge(payload: ChatRequest):
+async def chat_with_concierge(payload: ChatRequest, x_auth_token: Optional[str] = AuthToken):
+    authed_user_id = optional_user_id(payload.user_id, x_auth_token)
     user = get_user_by_id(payload.user_id)
     user_name = user["display_name"].split("(")[0].strip() if user else "bạn"
     user_ratings = get_user_ratings(payload.user_id)
@@ -59,7 +63,16 @@ async def chat_with_concierge(payload: ChatRequest):
 
     profile_updated = False
     synced_signals = {"moods": new_moods, "included_genres": inc_genres, "excluded_genres": exc_genres}
-    if user and res.get("intent") == "recommend_movie" and (inc_genres or exc_genres or new_moods):
+    # Chỉ ghi vào hồ sơ khi: người dùng ĐÃ xác thực (không ghi thay người khác) và bộ hiểu câu hỏi đủ chắc chắn
+    # (C3: thể hiện thông minh theo mức chắc chắn — câu hiểu mơ hồ không được làm lệch hồ sơ)
+    confident = float(nlp_info.get("confidence", 1.0)) >= 0.7
+    if (
+        user
+        and authed_user_id == payload.user_id
+        and confident
+        and res.get("intent") == "recommend_movie"
+        and (inc_genres or exc_genres or new_moods)
+    ):
         merged_excluded = sorted(set(existing_excluded) | set(exc_genres))
         merged_moods = sorted(set(existing_moods) | set(new_moods)) if new_moods else existing_moods
         update_user_constraints(
@@ -113,7 +126,8 @@ async def chat_with_concierge(payload: ChatRequest):
 
 
 @router.post("/feedback")
-def submit_chat_feedback(payload: ChatFeedbackRequest):
+def submit_chat_feedback(payload: ChatFeedbackRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """
     ĐỀ XUẤT 1 — Ghi nhận phản hồi 👍 (+1) / 👎 (-1) cho câu trả lời Chatbot & AI Review của Model 1:
     - 👍: Lưu vào Episodic Memory để Model 1 tự thích nghi phong cách giao tiếp ở các lượt sau.

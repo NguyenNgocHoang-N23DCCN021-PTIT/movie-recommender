@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter
 
 from app.database import (
@@ -17,6 +19,7 @@ from app.ml.continual_learning import (
     get_event_spec,
 )
 from app.schemas import RatingRequest, ReviewRequest, UserEventRequest
+from app.auth import AuthToken, resolve_user_id
 from app.state import app_state
 
 router = APIRouter(prefix="/api/interactions", tags=["Interactions & Continual Learning"])
@@ -48,7 +51,8 @@ def _record_event_and_bandit(user_id: int, movie_id: int, event_type: str, dwell
 
 
 @router.post("/event")
-def track_implicit_event(payload: UserEventRequest):
+def track_implicit_event(payload: UserEventRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     """
     Ghi nhận hành vi ngầm theo thời gian thực:
     - `view_detail`: mở xem chi tiết phim (+0.25)
@@ -118,11 +122,12 @@ def get_learning_profile(user_id: int):
 
 
 @router.post("/rate")
-def rate_movie(payload: RatingRequest):
+def rate_movie(payload: RatingRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     upsert_rating(payload.user_id, payload.movie_id, payload.rating)
     ev_type = "rate_high" if payload.rating >= 4.0 else ("rate_low" if payload.rating <= 2.5 else "rate_mid")
     tracked = _record_event_and_bandit(payload.user_id, payload.movie_id, ev_type)
-    app_state.retrain()
+    app_state.request_retrain()
     return {
         "status": "ok",
         "message": "Đã ghi nhận đánh giá, cập nhật Bandit & học lại mô hình theo thời gian thực!",
@@ -134,7 +139,8 @@ def rate_movie(payload: RatingRequest):
 
 
 @router.post("/review")
-async def submit_review(payload: ReviewRequest):
+async def submit_review(payload: ReviewRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
     # Model 1 (Qwen2.5-3B Multi-Task qua Ollama) phân tích cảm xúc tiếng Việt trực tiếp; fallback nếu Ollama tắt
     llm_sent = await app_state.chatbot.classify_sentiment_with_llm(payload.content)
     sent = llm_sent if llm_sent is not None else app_state.engine.nlp.analyze_sentiment(payload.content).to_dict()
@@ -150,7 +156,7 @@ async def submit_review(payload: ReviewRequest):
     )
     ev_type = "review_pos" if sent["label"] == "POS" else ("review_neg" if sent["label"] == "NEG" else "rate_mid")
     tracked = _record_event_and_bandit(payload.user_id, payload.movie_id, ev_type)
-    app_state.retrain()
+    app_state.request_retrain()
 
     return {
         "status": "ok",
