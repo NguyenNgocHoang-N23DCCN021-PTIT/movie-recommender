@@ -123,8 +123,12 @@ def get_movie_rankings(top_n: int = Query(default=12, ge=10, le=20)):
     )[:top_n]
     oscar_winners = [_enrich(m, i + 1, "🏆 Oscar") for i, m in enumerate(oscar_sorted)]
 
+    # Chỉ gắn nhãn "(dữ liệu mẫu)" khi đang chạy bộ 60 phim seed cục bộ (chưa nạp 999 phim thật TMDB/OMDb)
+    sample_tag = " (dữ liệu mẫu)" if len(movies) <= 100 else ""
+
     return {
         "total_catalog": len(movies),
+        "is_sample_catalog": len(movies) <= 100,
         "charts": {
             "trending": {
                 "title": "Top Trending Hiện Tại",
@@ -132,12 +136,12 @@ def get_movie_rankings(top_n: int = Query(default=12, ge=10, le=20)):
                 "items": trending,
             },
             "box_office": {
-                "title": "Top Doanh Thu Phòng Vé Toàn Cầu (dữ liệu mẫu)",
+                "title": f"Top Doanh Thu Phòng Vé Toàn Cầu{sample_tag}",
                 "subtitle": "Bảng xếp hạng bom tấn ăn khách nhất lịch sử điện ảnh (Box Office USD)",
                 "items": box_office,
             },
             "critics_choice": {
-                "title": "Top Chuyên Gia Đánh Giá Cao Nhất (dữ liệu mẫu)",
+                "title": f"Top Chuyên Gia Đánh Giá Cao Nhất{sample_tag}",
                 "subtitle": "Tuyển chọn kiệt tác dẫn đầu Metacritic (Metascore) & Rotten Tomatoes",
                 "items": critics_choice,
             },
@@ -147,7 +151,7 @@ def get_movie_rankings(top_n: int = Query(default=12, ge=10, le=20)):
                 "items": top_rated,
             },
             "oscar_winners": {
-                "title": "Kiệt Tác Đoạt Giải Oscar (dữ liệu mẫu)",
+                "title": f"Kiệt Tác Đoạt Giải Oscar{sample_tag}",
                 "subtitle": "Những tác phẩm xuất sắc từng chiến thắng tượng vàng Viện Hàn Lâm",
                 "items": oscar_winners,
             },

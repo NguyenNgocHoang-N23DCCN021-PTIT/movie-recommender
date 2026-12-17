@@ -67,6 +67,8 @@ class HybridRecommenderEngine:
         movies: List[dict],
         ratings: List[Tuple[int, int, float]],
         behavior_events: Optional[List[Tuple[int, int, str, float]]] = None,
+        reuse_reranker: Optional[LearnedReRanker] = None,
+        reuse_reranker_info: Optional[dict] = None,
     ):
         self.movies = movies
         self.movie_by_id = {m["id"]: m for m in movies}
@@ -75,7 +77,55 @@ class HybridRecommenderEngine:
         movie_ids = [m["id"] for m in movies]
         self.semantic.fit(movies)
         self.lightgcn.fit(ratings, movie_ids, behavior_events=behavior_events)
-        self._fit_reranker(ratings, behavior_events)
+        if self.enable_reranker and reuse_reranker is not None and reuse_reranker.is_fitted and ratings:
+            # Cập nhật tăng dần nhanh (background retrain sau 1 rating/review mới):
+            # fit lại LightGCN + EASE^R trên dữ liệu mới và tái sử dụng bộ trọng số GBDT đã học!
+            self.ease = EASERecommender()
+            self.ease.fit(ratings, movie_ids)
+            self.reranker = reuse_reranker
+            self.reranker_info = reuse_reranker_info
+            self.rebuild_reranker_ctx(ratings)
+        else:
+            self._fit_reranker(ratings, behavior_events)
+        self.is_fitted = True
+
+    def rebuild_reranker_ctx(self, ratings: List[Tuple[int, int, float]]):
+        """Khôi phục RankingContext (chứa closure) từ các mô hình nền đã fit / nạp cache."""
+        if not self.reranker or not self.reranker.is_fitted or not ratings:
+            self.reranker_ctx = None
+            return
+        from collections import defaultdict
+
+        quality = {m["id"]: self._popularity_score(m) for m in self.movies}
+        by_user: Dict[int, List[Tuple[int, float]]] = defaultdict(list)
+        for u, mid, r in ratings:
+            by_user[u].append((mid, r))
+        self.reranker_ctx = make_context_factory(
+            self.movies,
+            self.semantic,
+            quality,
+            lambda _r: self.lightgcn,
+            ease_builder=(lambda _r: self.ease) if self.ease is not None else None,
+        )(ratings, dict(by_user))
+
+    def export_cache_state(self) -> dict:
+        return {
+            "lightgcn": self.lightgcn,
+            "ease": self.ease,
+            "reranker": self.reranker,
+            "reranker_info": self.reranker_info,
+        }
+
+    def load_cache_state(self, movies: List[dict], ratings: List[Tuple[int, int, float]], state: dict):
+        self.movies = movies
+        self.movie_by_id = {m["id"]: m for m in movies}
+        self.known_titles = [(m["title_vi"], m["title_en"]) for m in movies]
+        self.semantic.fit(movies)
+        self.lightgcn = state["lightgcn"]
+        self.ease = state.get("ease")
+        self.reranker = state.get("reranker")
+        self.reranker_info = state.get("reranker_info")
+        self.rebuild_reranker_ctx(ratings)
         self.is_fitted = True
 
     def _fit_reranker(
@@ -97,7 +147,8 @@ class HybridRecommenderEngine:
                 by_user[u].append((mid, r))
 
             def _gcn_builder(tr_ratings):
-                gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+                # Các fold nội bộ chỉ để sinh đặc trưng out-of-fold -> dùng 25 epoch cho nhanh gấp đôi
+                gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=25, bpr_blend=0.52)
                 gcn.fit(tr_ratings, movie_ids, use_artifact=False, behavior_events=behavior_events)
                 return gcn
 
@@ -107,7 +158,11 @@ class HybridRecommenderEngine:
                 return ease
 
             factory = make_context_factory(self.movies, self.semantic, quality, _gcn_builder, ease_builder=_ease_builder)
-            ranker, info = train_reranker_with_stacking(self.movies, dict(by_user), factory, n_folds=2, compute_importance=False)
+            # Dùng kiến trúc 2 tầng đúng thiết kế (EASE ∪ LightGCN pool -> GBDT + Champion–Challenger nội bộ),
+            # giảm ~7x số dòng đặc trưng khi train trên 999 phim / 61K ratings.
+            ranker, info = train_reranker_with_stacking(
+                self.movies, dict(by_user), factory, n_folds=2, compute_importance=False, use_pool=True
+            )
             if not ranker.is_fitted:
                 return
             # Ngữ cảnh phục vụ: mô hình nền = LightGCN chính + EASE^R đã fit trên toàn bộ dữ liệu
