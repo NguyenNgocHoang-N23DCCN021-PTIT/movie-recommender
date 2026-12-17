@@ -27,5 +27,6 @@ backend/artifacts/*.pt
 .DS_Store
 Thumbs.db
 
-# Dữ liệu phát sinh khi chạy (phản hồi 👍/👎 của chatbot)
+# Dữ liệu phát sinh khi chạy (phản hồi 👍/👎 của chatbot & cache khởi động nhanh)
 backend/artifacts/dpo_feedback.jsonl
+backend/artifacts/.model2_startup_cache.joblib

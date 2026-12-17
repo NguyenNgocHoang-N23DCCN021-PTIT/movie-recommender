@@ -18,7 +18,7 @@ import time
 import traceback
 from typing import Optional
 
-from app.config import settings
+from app.config import ARTIFACTS_DIR, settings
 from app.database import (
     get_all_movies,
     get_all_ratings,
@@ -52,9 +52,51 @@ class AppState:
                                      "last_error": None, "model_version": 0}
 
     # ------------------------------------------------------------------ vòng đời
+    @staticmethod
+    def _data_signature(movies: list, ratings: list, events: list) -> tuple:
+        r_sum = round(sum(r[2] for r in ratings), 2) if ratings else 0.0
+        return (len(movies), len(ratings), r_sum, len(events), bool(settings.ENABLE_LEARNED_RERANKER))
+
+    def _cache_path(self):
+        return ARTIFACTS_DIR / ".model2_startup_cache.joblib"
+
+    def _save_startup_cache(self, eng: HybridRecommenderEngine, sig: tuple):
+        try:
+            import joblib
+
+            ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
+            joblib.dump({"sig": sig, "state": eng.export_cache_state()}, self._cache_path(), compress=3)
+        except Exception:
+            pass
+
+    def _try_load_startup_cache(self) -> Optional[HybridRecommenderEngine]:
+        path = self._cache_path()
+        if not path.exists():
+            return None
+        try:
+            import joblib
+
+            movies = get_all_movies()
+            ratings = get_all_ratings()
+            events = get_all_user_events()
+            sig = self._data_signature(movies, ratings, events)
+            payload = joblib.load(path)
+            if payload.get("sig") != sig:
+                return None
+            eng = HybridRecommenderEngine(nlp=self.engine.nlp)
+            eng.load_cache_state(movies, ratings, payload["state"])
+            print(f"[CineMind AI] Đã nạp nhanh Model 2 từ cache khởi động ({len(movies)} phim, {len(ratings):,} ratings)")
+            return eng
+        except Exception:
+            return None
+
     def startup(self):
         init_db()
-        self.retrain()  # lần đầu: đồng bộ để có mô hình phục vụ ngay
+        cached = self._try_load_startup_cache()
+        if cached is not None:
+            self._swap(cached)
+        else:
+            self.retrain()  # lần đầu: đồng bộ để có mô hình phục vụ ngay và lưu cache cho các lần bật sau
         if not get_latest_champion_version():
             insert_model_version(
                 version_tag="v3.0-ease-gbdt",
@@ -73,10 +115,22 @@ class AppState:
             self._worker.start()
 
     # ------------------------------------------------------------------ huấn luyện
-    def _build_engine(self) -> HybridRecommenderEngine:
+    def _build_engine(self, full_stacking: bool = True) -> HybridRecommenderEngine:
         """Huấn luyện một engine mới (dùng lại Model 1 đã nạp) trên dữ liệu mới nhất."""
+        movies = get_all_movies()
+        ratings = get_all_ratings()
+        events = get_all_user_events()
         new_engine = HybridRecommenderEngine(nlp=self.engine.nlp)
-        new_engine.fit(get_all_movies(), get_all_ratings(), behavior_events=get_all_user_events())
+        reuse_r = None if full_stacking else self.engine.reranker
+        reuse_info = None if full_stacking else self.engine.reranker_info
+        new_engine.fit(
+            movies,
+            ratings,
+            behavior_events=events,
+            reuse_reranker=reuse_r,
+            reuse_reranker_info=reuse_info,
+        )
+        self._save_startup_cache(new_engine, self._data_signature(movies, ratings, events))
         return new_engine
 
     def _swap(self, new_engine: HybridRecommenderEngine):
@@ -115,7 +169,7 @@ class AppState:
                     if champion_trigger:
                         self._champion_challenger(trigger=champion_trigger)
                     else:
-                        self._swap(self._build_engine())
+                        self._swap(self._build_engine(full_stacking=False))
             except Exception as exc:  # giữ engine cũ nếu train lỗi (C3: hạ cấp an toàn)
                 self.retrain_status["last_error"] = f"{type(exc).__name__}: {exc}"
                 traceback.print_exc()
