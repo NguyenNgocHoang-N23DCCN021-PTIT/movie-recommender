@@ -36,9 +36,9 @@ def main():
         m = clone(clf.model).fit(list(X[tr]), y[tr])
         pred[te] = m.predict(list(X[te]))
     wrong = [(rows[i][0], rows[i][1]) for i in np.where(pred != y)[0]]
-    res = {"so_cau": len(rows), "so_fold": n_splits, "accuracy": round(accuracy_score(y, pred), 4),
-           "macro_f1": round(f1_score(y, pred, average="macro"), 4), "so_cau_sai": len(wrong),
-           "vi_du_sai": [{"text": t, "label": l} for t, l in wrong[:20]]}
+    res = {"n": len(rows), "n_folds": n_splits, "accuracy": round(accuracy_score(y, pred), 4),
+           "macro_f1": round(f1_score(y, pred, average="macro"), 4), "n_errors": len(wrong),
+           "error_examples": [{"text": t, "label": l} for t, l in wrong[:20]]}
     print(f"Kiểm định chéo {n_splits} phần: accuracy {res['accuracy']:.4f} | macro-F1 {res['macro_f1']:.4f} | sai {len(wrong)} câu")
     for t, l in wrong[:20]:
         print(f"  [sai] ({l}) {t}")

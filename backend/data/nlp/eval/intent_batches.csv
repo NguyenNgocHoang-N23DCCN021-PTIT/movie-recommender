@@ -1,0 +1,201 @@
+batch|text|label
+1|chào buổi sáng nha|chitchat
+1|hôm nay sếp mắng mình te tua|chitchat
+1|mai mình thi cuối kỳ môn mạng máy tính|chitchat
+1|bạn có biết nấu phở không|chitchat
+1|cảm ơn bạn nhiều lắm|chitchat
+1|chỉ mình cách cài Windows với|chitchat
+1|đội tuyển Việt Nam đá mấy giờ|chitchat
+1|mình mới nhận nuôi một con mèo|chitchat
+1|bạn trả lời nhanh dữ|chitchat
+1|trời Sài Gòn mưa hoài luôn|chitchat
+1|how was your day|chitchat
+1|what's the capital of Japan|chitchat
+1|write me a cover letter|chitchat
+1|lol you're cute|chitchat
+1|tối thứ bảy nên xem gì ta|clarify_movie
+1|có phim nào coi được không bạn|clarify_movie
+1|kiếm giúp mình một bộ phim|clarify_movie
+1|mình muốn xem phim|clarify_movie
+1|rảnh quá, muốn coi phim mà chưa biết coi gì|clarify_movie
+1|no idea what to put on tonight|clarify_movie
+1|can you help me find a movie|clarify_movie
+1|phim hay dạo này|clarify_movie
+1|giờ này coi cái gì được ta|clarify_movie
+1|cho mình vài phim hài Hàn Quốc|recommend_movie
+1|phim nào giống Interstellar|recommend_movie
+1|mình thích phim trinh thám, có gì không|recommend_movie
+1|phim về chiến tranh Việt Nam|recommend_movie
+1|đừng gợi ý phim kinh dị nha|recommend_movie
+1|phim hoạt hình Nhật cho bé coi|recommend_movie
+1|phim của đạo diễn Christopher Nolan|recommend_movie
+1|muốn xem phim lãng mạn nhẹ nhàng|recommend_movie
+1|phim tầm một tiếng rưỡi thôi|recommend_movie
+1|nội dung phim Parasite là gì|recommend_movie
+1|phim có cảnh người đàn ông kẹt trong tù rồi đào hầm trốn|recommend_movie
+1|funny movies please|recommend_movie
+1|a sad Korean film|recommend_movie
+1|movies like The Matrix|recommend_movie
+1|sci-fi without aliens|recommend_movie
+1|something romantic for date night|recommend_movie
+1|phim hành động Mỹ gay cấn|recommend_movie
+2|ê bạn ngủ chưa|chitchat
+2|xăng hôm nay lên giá nữa rồi|chitchat
+2|giúp mình viết đơn xin nghỉ học|chitchat
+2|con gái mình sốt cao quá|chitchat
+2|bạn tên là gì vậy|chitchat
+2|từ Quận 1 tới sân bay đi đường nào nhanh|chitchat
+2|mình vừa chạy bộ 5 cây số|chitchat
+2|kể chuyện cười đi|chitchat
+2|tính giúp 15% của 2 triệu|chitchat
+2|hôm qua mình coi đá banh tới khuya|chitchat
+2|sing me a song|chitchat
+2|my phone is broken|chitchat
+2|how do I learn Python|chitchat
+2|see you tomorrow|chitchat
+2|nay mình buồn ngủ mà vẫn muốn coi phim, coi gì đây|clarify_movie
+2|bạn có phim gì mới không|clarify_movie
+2|giới thiệu phim đi|clarify_movie
+2|chưa biết xem phim gì luôn|clarify_movie
+2|web mình có những phim nào|clarify_movie
+2|any movie recommendations|clarify_movie
+2|I could really use a movie right now|clarify_movie
+2|bật phim gì ăn cơm tối đây|clarify_movie
+2|cuối tuần này xem phim gì ổn|clarify_movie
+2|phim ma Thái Lan đáng sợ nhất|recommend_movie
+2|ai đóng chính trong phim Mai|recommend_movie
+2|phim Việt Nam về gia đình|recommend_movie
+2|mình ghét phim sến, cho phim khác đi|recommend_movie
+2|tìm phim có Leonardo DiCaprio|recommend_movie
+2|phim nào hack não như Inception|recommend_movie
+2|phim âm nhạc truyền cảm hứng|recommend_movie
+2|phim về đầu bếp|recommend_movie
+2|phim về mafia Ý|recommend_movie
+2|phim cho cả nhà xem dịp Tết|recommend_movie
+2|phim năm 2019|recommend_movie
+2|kể về cậu bé lạc vào thế giới người chết để gặp ông cố|recommend_movie
+2|animated movies for my kids|recommend_movie
+2|an old gangster movie|recommend_movie
+2|who directed Oppenheimer|recommend_movie
+2|not in the mood for romance, give me action|recommend_movie
+2|a movie about a toy that comes alive|recommend_movie
+3|mình bị mất ngủ cả tuần nay|chitchat
+3|bạn là người hay là máy|chitchat
+3|nồi cơm điện bị hư sửa ở đâu|chitchat
+3|đặt giúp mình vé máy bay ra Hà Nội|chitchat
+3|hehe vui ghê|chitchat
+3|bài tập này khó quá trời|chitchat
+3|ngày mai là lễ gì nhỉ|chitchat
+3|người yêu mình giận mình rồi|chitchat
+3|dịch câu này sang tiếng Anh giúp mình|chitchat
+3|hôm nay ăn bún bò hay cơm tấm|chitchat
+3|I'm so tired of work|chitchat
+3|who won the football match yesterday|chitchat
+3|thanks, that's all|chitchat
+3|do you like coffee|chitchat
+3|mở phim gì cho đỡ chán giờ|clarify_movie
+3|xin tên phim hay với|clarify_movie
+3|phim nào đáng xem nhất bây giờ|clarify_movie
+3|mình cần một bộ phim để coi tối nay|clarify_movie
+3|bạn hay coi phim gì|clarify_movie
+3|suggest a film|clarify_movie
+3|is there anything good to watch|clarify_movie
+3|tìm phim giúp với|clarify_movie
+3|có bộ nào hay kể mình nghe|clarify_movie
+3|phim hài đen kiểu Hàn|recommend_movie
+3|phim nói về tình bạn của ba chàng sinh viên|recommend_movie
+3|phim siêu anh hùng nhưng không phải của Marvel|recommend_movie
+3|phim tâm lý tội phạm căng não|recommend_movie
+3|bộ Your Name kể về gì|recommend_movie
+3|phim lịch sử có thật|recommend_movie
+3|phim nào có robot|recommend_movie
+3|mình thích Totoro, còn phim nào như vậy|recommend_movie
+3|phim Hồng Kông của Vương Gia Vệ|recommend_movie
+3|phim kinh dị nhưng đừng máu me|recommend_movie
+3|xem gì nhẹ nhàng cho dễ ngủ|recommend_movie
+3|phim được trên 8 điểm|recommend_movie
+3|thriller with a twist ending|recommend_movie
+3|Japanese animation|recommend_movie
+3|a film where a man relives the same day|recommend_movie
+3|no horror, no thriller|recommend_movie
+3|phim giả tưởng có rồng và phép thuật|recommend_movie
+4|alo có ai không|chitchat
+4|wifi nhà mình chậm quá sửa sao|chitchat
+4|mình sắp cưới rồi bạn ơi|chitchat
+4|Einstein sinh năm nào|chitchat
+4|bạn hát được không|chitchat
+4|đau lưng thì nên tập gì|chitchat
+4|học tiếng Nhật bao lâu thì nói được|chitchat
+4|hôm nay lớp mình có bạn mới|chitchat
+4|ủa vậy hả, giờ mới biết|chitchat
+4|giá iPhone 17 bao nhiêu|chitchat
+4|what time is it|chitchat
+4|can you write some code for me|chitchat
+4|you are awesome|chitchat
+4|I had pizza for lunch|chitchat
+4|đang rảnh, có phim gì coi không|clarify_movie
+4|gợi ý cho mình phim nào đó|clarify_movie
+4|tối nay hai vợ chồng coi phim gì bây giờ|clarify_movie
+4|phim nào hot vậy bạn|clarify_movie
+4|mình tính coi phim mà không biết chọn|clarify_movie
+4|help me pick a movie|clarify_movie
+4|what's a good movie|clarify_movie
+4|lâu rồi chưa coi phim, có gì hay|clarify_movie
+4|nhà mình tối nay mở phim gì đây|clarify_movie
+4|phim tình cảm Việt Nam buồn|recommend_movie
+4|phim nào có cảnh đấu kiếm|recommend_movie
+4|tìm phim giống Your Name|recommend_movie
+4|phim mà mấy người bị nhốt chung với xác sống trên tàu|recommend_movie
+4|phim có cỗ máy thời gian|recommend_movie
+4|The Dark Knight dài bao nhiêu phút|recommend_movie
+4|phim nào sạch sẽ, không đánh đấm máu me|recommend_movie
+4|phim Pháp hài hước|recommend_movie
+4|coi gì để khóc cho đã|recommend_movie
+4|phim thập niên 90|recommend_movie
+4|phim về người mẹ|recommend_movie
+4|mình mê phim điều tra phá án|recommend_movie
+4|uplifting movies about friendship|recommend_movie
+4|Korean horror|recommend_movie
+4|a movie with Tom Hanks|recommend_movie
+4|something like Coco|recommend_movie
+4|phim phiêu lưu cho thiếu niên|recommend_movie
+5|bạn ăn cơm chưa|chitchat
+5|chúc mừng Giáng sinh nha|chitchat
+5|mình muốn đổi ngành học mà sợ ba mẹ không cho|chitchat
+5|máy giặt kêu to quá là bị gì|chitchat
+5|đọc thơ cho mình nghe đi|chitchat
+5|Hà Nội mùa này lạnh không|chitchat
+5|nợ môn thì có được tốt nghiệp không|chitchat
+5|mình thích màu xanh lá|chitchat
+5|bạn sai rồi|chitchat
+5|thôi mình đi ngủ đây|chitchat
+5|is it going to rain tomorrow|chitchat
+5|explain quantum physics|chitchat
+5|I miss my grandma|chitchat
+5|what's your name|chitchat
+5|ê có phim gì vui vui không, à mà thôi phim gì cũng được miễn hay|recommend_movie
+5|giờ coi phim gì cho hết ngày|clarify_movie
+5|mới lắp máy chiếu, nên xem phim gì trước|clarify_movie
+5|đề xuất phim với bạn ơi|clarify_movie
+5|chán ghê, chắc coi phim|clarify_movie
+5|got a movie idea for me|clarify_movie
+5|got any films worth watching|clarify_movie
+5|mình cần tìm phim|clarify_movie
+5|tối mưa vầy coi phim gì hợp|clarify_movie
+5|phim hài gia đình Việt Nam|recommend_movie
+5|phim về cướp ngân hàng|recommend_movie
+5|phim có kết bất ngờ|recommend_movie
+5|cho phim nào xem mà khóc hết nước mắt|recommend_movie
+5|bạn trai mình thích phim hành động, tìm giúp|recommend_movie
+5|phim hoạt hình về các con vật|recommend_movie
+5|phim về bộ lạc sống trên hành tinh khác|recommend_movie
+5|phim Nhật chữa lành|recommend_movie
+5|Tom Cruise có phim nào hay|recommend_movie
+5|phim nào nói về giấc mơ|recommend_movie
+5|phim không quá hai tiếng|recommend_movie
+5|Knives Out có đáng sợ không|recommend_movie
+5|war movies|recommend_movie
+5|a scary movie but not too gory|recommend_movie
+5|films by Bong Joon-ho|recommend_movie
+5|is Inception a horror movie|recommend_movie
+5|lighthearted comedy for a family night|recommend_movie

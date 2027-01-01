@@ -1,0 +1,2 @@
+# Chỉ cần khi vẽ lại biểu đồ báo cáo: scripts/report_model1.py
+matplotlib>=3.8,<4

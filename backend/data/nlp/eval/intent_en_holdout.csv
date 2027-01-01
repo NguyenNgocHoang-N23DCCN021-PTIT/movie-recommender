@@ -1,0 +1,22 @@
+text|label
+good morning|chitchat
+can you do my homework|chitchat
+I love my family so much|chitchat
+what time is it in London|chitchat
+thanks a lot, bye|chitchat
+my car broke down again|chitchat
+tell me a joke|chitchat
+any movie ideas for the weekend|clarify_movie
+I feel like watching a film|clarify_movie
+which movie should we see|clarify_movie
+do you know any good films|clarify_movie
+show me something to watch|clarify_movie
+I need a movie for tonight|clarify_movie
+an animated movie for my kids|recommend_movie
+Japanese films that are heartwarming|recommend_movie
+a mind-bending sci-fi movie|recommend_movie
+anything but horror please|recommend_movie
+films directed by Christopher Nolan|recommend_movie
+something similar to Parasite|recommend_movie
+I want a war movie without romance|recommend_movie
+you choose|recommend_movie

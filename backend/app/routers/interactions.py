@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
+from app.admin import ai1
 from app.database import (
     get_bandit_stats,
     get_movie_by_id,
@@ -19,6 +20,7 @@ from app.ml.continual_learning import (
 )
 from app.schemas import RatingRequest, ReviewRequest, UserEventRequest
 from app.auth import AuthToken, resolve_user_id
+from app.security import limiter, redact_pii
 from app.state import app_state
 
 router = APIRouter(prefix="/api/interactions", tags=["Interactions & Continual Learning"])
@@ -75,8 +77,9 @@ def track_implicit_event(payload: UserEventRequest, x_auth_token: Optional[str] 
 
 
 @router.get("/learning-profile/{user_id}")
-def get_learning_profile(user_id: int):
+def get_learning_profile(user_id: int, x_auth_token: Optional[str] = AuthToken):
     """Trả về toàn bộ trạng thái tự học theo thời gian của người dùng (Time-Decay, Implicit Events, Bandit, Time Context)."""
+    user_id = resolve_user_id(user_id, x_auth_token)
     ratings_t = get_user_ratings_with_time(user_id)
     events = get_user_events(user_id, limit=30)
     bandit = get_bandit_stats(user_id)
@@ -140,9 +143,10 @@ def rate_movie(payload: RatingRequest, x_auth_token: Optional[str] = AuthToken):
 @router.post("/review")
 async def submit_review(payload: ReviewRequest, x_auth_token: Optional[str] = AuthToken):
     payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
-    # Model 1 (Qwen2.5-3B Multi-Task qua Ollama) phân tích cảm xúc tiếng Việt trực tiếp; fallback nếu Ollama tắt
-    llm_sent = await app_state.chatbot.classify_sentiment_with_llm(payload.content)
-    sent = llm_sent if llm_sent is not None else app_state.engine.nlp.analyze_sentiment(payload.content).to_dict()
+    limiter.check(f"review:{payload.user_id}", limit=10, window_s=60)
+    payload.content = redact_pii(payload.content)  # bình luận hiển thị công khai
+    # Không hỏi Qwen: kém chính xác hơn mô hình đã huấn luyện và chậm hơn hơn 100 lần (docs/model1_upgrade.md)
+    _, sent = ai1.find_sentiment(payload.content)
     effective_rating = payload.rating if payload.rating is not None else sent["implied_rating"]
     upsert_rating(payload.user_id, payload.movie_id, effective_rating)
 

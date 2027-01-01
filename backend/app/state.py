@@ -16,6 +16,7 @@ from __future__ import annotations
 import threading
 import time
 import traceback
+from contextlib import suppress
 from typing import Optional
 
 from app.config import ARTIFACTS_DIR, settings
@@ -29,6 +30,7 @@ from app.database import (
     init_db,
     insert_model_version,
 )
+from app.ml import llm_warmup
 from app.ml.chatbot import MovieRAGChatbot
 from app.ml.evaluator import run_benchmark
 from app.ml.hybrid_engine import HybridRecommenderEngine
@@ -108,6 +110,7 @@ class AppState:
                 notes="Model 2 v3: EASE^R ∪ LightGCN -> GBDT Re-Ranker (chia dữ liệu theo thời gian)",
             )
         self._ensure_worker()
+        llm_warmup.start()
 
     def _ensure_worker(self):
         if self._worker is None or not self._worker.is_alive():
@@ -151,6 +154,12 @@ class AppState:
         self._ensure_worker()
         self._wake.set()
         return {"scheduled": True, "reason": reason, "debounce_s": settings.RETRAIN_DEBOUNCE_SECONDS}
+
+    def catalog_changed(self) -> None:
+        """Quản trị viên vừa thêm, sửa, ẩn phim: bỏ cache khởi động (nó không biết phim nào đổi) và học lại ở luồng nền."""
+        with suppress(OSError):  # Windows không cho xóa khi luồng nền đang ghi, khi đó lượt học lại sẽ ghi đè
+            self._cache_path().unlink()
+        self.request_retrain("catalog_changed")
 
     def _worker_loop(self):
         while True:

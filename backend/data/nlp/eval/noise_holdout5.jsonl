@@ -1,0 +1,40 @@
+{"id": "p01", "group": "exclude", "message": "phim Mỹ nhưng không phải của Christopher Nolan", "expect": {"c": "Mỹ", "absent": "Inception|Interstellar|Tenet|Prestige|Dark Knight|Oppenheimer"}}
+{"id": "p02", "group": "exclude", "message": "cho mình phim Nhật, ngoại trừ phim Miyazaki", "expect": {"c": "Nhật Bản", "absent": "Totoro|Spirited|Howl"}}
+{"id": "p03", "group": "exclude", "message": "phim Việt nào không có Tuấn Trần đóng", "expect": {"c": "Việt Nam", "absent": "Bố Già|Mai \\("}}
+{"id": "p04", "group": "exclude", "message": "Vietnamese movies except the ones by Victor Vu", "expect": {"c": "Việt Nam", "absent": "Mắt Biếc|Hoa Vàng|Dreamy Eyes|Yellow Flowers"}}
+{"id": "p05", "group": "exclude", "message": "sci-fi movies without Leonardo DiCaprio", "expect": {"g": "Khoa học viễn tưởng", "absent": "Inception"}}
+{"id": "p06", "group": "exclude", "message": "phim kinh dị, đừng lấy phim trước năm 2015", "expect": {"g": "Kinh dị", "absent": "Conjuring"}}
+{"id": "p07", "group": "exclude", "message": "gợi ý phim hình sự mà không phải phim Hồng Kông", "expect": {"g": "Hình sự", "nc": ["Hồng Kông"]}}
+{"id": "p08", "group": "exclude", "message": "phim Hàn trừ phim của Bong Joon-ho", "expect": {"c": "Hàn Quốc", "absent": "Parasite|Memories of Murder"}}
+{"id": "p09", "group": "exclude", "message": "phim hoạt hình không dài quá 100 phút", "expect": {"g": "Hoạt hình", "absent": "Spirited Away|Across the Spider|Howl"}}
+{"id": "p10", "group": "who_made", "message": "Interstellar có phải do Victor Vũ làm không", "expect": {"says": "Nolan"}}
+{"id": "p11", "group": "who_made", "message": "Parasite phải phim của Bong Joon-ho không?", "expect": {"says": "Bong Joon-ho"}}
+{"id": "p12", "group": "who_made", "message": "Frozen có phải của Trấn Thành không?", "expect": {"says": "không tìm thấy|không có", "absent": "Bố Già"}}
+{"id": "p13", "group": "who_made", "message": "Is Titanic directed by Christopher Nolan?", "expect": {"says": "couldn't find|no movie|doesn't", "absent": "Inception"}}
+{"id": "p14", "group": "who_made", "message": "Was Coco made by Hayao Miyazaki?", "expect": {"says": "Unkrich"}}
+{"id": "p15", "group": "who_made", "message": "Tom Cruise có đóng trong Inception không?", "expect": {"says": "DiCaprio"}}
+{"id": "p16", "group": "who_made", "message": "ai là đạo diễn của Hai Phượng", "expect": {"says": "Lê Văn Kiệt"}}
+{"id": "p17", "group": "who_made", "message": "who directed Whiplash", "expect": {"says": "Chazelle"}}
+{"id": "p18", "group": "degree", "message": "phim tâm lý mà nhẹ đô thôi, đừng nặng nề", "expect": {"g": "Tâm lý"}}
+{"id": "p19", "group": "degree", "message": "horror movie but less scary please", "expect": {"g": "Kinh dị", "says": "how intense|gentle|scary"}}
+{"id": "p20", "group": "degree", "message": "phim hồi hộp vừa vừa thôi nha", "expect": {"film": true}}
+{"id": "p21", "group": "degree", "message": "phim hành động ít máu me", "expect": {"g": "Hành động", "says": "mức độ|nhẹ"}}
+{"id": "p22", "group": "other_taste", "message": "bạn trai mình nghiện kinh dị mà mình thì sợ, kiếm phim nào khác đi", "expect": {"ng": ["Kinh dị"], "film": true}}
+{"id": "p23", "group": "other_taste", "message": "má tui mê phim tình cảm chứ tui ngán lắm rồi", "expect": {"ng": ["Lãng mạn"], "absent": "\\(lãng mạn\\)"}}
+{"id": "p24", "group": "other_taste", "message": "my husband loves war movies, I can't stand them", "expect": {"ng": ["Lịch sử"]}}
+{"id": "p25", "group": "other_taste", "message": "con gái mình thích hoạt hình, tìm phim cho bé coi", "expect": {"child": true}}
+{"id": "p26", "group": "sequel", "message": "Coco phần 3 có chưa", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "p27", "group": "sequel", "message": "is there a Parasite part 2", "expect": {"none": true, "says": "couldn't find|no movie"}}
+{"id": "p28", "group": "sequel", "message": "khi nào ra Hai Phượng 5", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "p29", "group": "sequel", "message": "có phim Joker không", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "p30", "group": "plot_no_word", "message": "ông bố tự lái xe đưa con gái đi thi mà bị mắc kẹt trong đám đông zombie trên tàu", "expect": {"says": "Busan|\\?"}}
+{"id": "p31", "group": "plot_no_word", "message": "tay trống trẻ bị thầy dạy nhạc ép luyện tới chảy máu tay", "expect": {"says": "Whiplash|\\?"}}
+{"id": "p32", "group": "plot_no_word", "message": "nhân viên văn phòng nhút nhát hay mơ mộng đi tìm tấm phim bị mất", "expect": {"says": "Walter Mitty|\\?"}}
+{"id": "p33", "group": "plot_no_word", "message": "cảnh sát chìm và nội gián của xã hội đen cùng truy tìm nhau", "expect": {"says": "Vô Gian Đạo|\\?"}}
+{"id": "p34", "group": "plot_no_word", "message": "a family has to stay silent because monsters hunt by sound", "expect": {"says": "Quiet Place|\\?"}}
+{"id": "p35", "group": "plain", "message": "phim Ấn Độ hài", "expect": {"c": "Ấn Độ"}}
+{"id": "p36", "group": "plain", "message": "cuối tuần cả nhà coi gì vui vui", "expect": {"film": true}}
+{"id": "p37", "group": "plain", "message": "a gentle Japanese animated film", "expect": {"g": "Hoạt hình", "c": "Nhật Bản"}}
+{"id": "p38", "group": "plain", "message": "kể mình nghe chuyện cười đi", "expect": {"none": true}}
+{"id": "p39", "group": "plain", "message": "đừng gợi ý phim Mỹ nữa", "expect": {"nc": ["Mỹ"]}}
+{"id": "p40", "group": "plain", "message": "phim của Nolan dưới 2 tiếng rưỡi", "expect": {"film": true, "absent": "Interstellar|Oppenheimer|Dark Knight"}}

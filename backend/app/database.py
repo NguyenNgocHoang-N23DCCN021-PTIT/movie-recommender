@@ -14,9 +14,10 @@ import hmac
 import json
 import secrets
 import sqlite3
+import time
 from typing import Dict, List, Optional, Tuple
 
-from app.config import DB_PATH
+from app.config import DB_PATH, settings
 from app.ml.vietnamese_nlp import VietnameseNLP
 from data.seed_dataset import MOVIES_DATA, generate_synthetic_interactions, sample_critic_fields
 
@@ -27,17 +28,32 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+PBKDF2_ITERATIONS = 600_000
+_LEGACY_ITERATIONS = 100_000  # tài khoản tạo trước bản này: "salt$hash"
+
+
 def hash_password(password: str) -> str:
+    """PBKDF2-HMAC-SHA256, 600.000 vòng (mức OWASP Password Storage Cheat Sheet khuyến nghị)."""
     salt = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
-    return f"{salt}${dk.hex()}"
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
+
+
+def needs_rehash(stored_hash: str) -> bool:
+    return not (stored_hash or "").startswith(f"pbkdf2_sha256${PBKDF2_ITERATIONS}$")
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     if not stored_hash or "$" not in stored_hash:
         return False
-    salt, expected = stored_hash.split("$", 1)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    parts = stored_hash.split("$")
+    if len(parts) == 4 and parts[0] == "pbkdf2_sha256" and parts[1].isdigit():
+        iterations, salt, expected = int(parts[1]), parts[2], parts[3]
+    elif len(parts) == 2:
+        iterations, (salt, expected) = _LEGACY_ITERATIONS, parts
+    else:
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
     return hmac.compare_digest(dk.hex(), expected)
 
 
@@ -174,6 +190,36 @@ def init_db(force_reseed: bool = False):
             comment TEXT DEFAULT '',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        CREATE TABLE IF NOT EXISTS chat_histories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS chat_turns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            history_id INTEGER NOT NULL REFERENCES chat_histories (id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL,
+            prompt TEXT NOT NULL,
+            response TEXT NOT NULL,
+            movies_json TEXT NOT NULL DEFAULT '[]',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Nhật ký quản trị. Không có khóa ngoại tới users: xóa tài khoản thì nhật ký vẫn còn
+        CREATE TABLE IF NOT EXISTS admin_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL,
+            admin_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_id INTEGER,
+            target_name TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            ip TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL DEFAULT 'pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     conn.commit()
@@ -188,9 +234,16 @@ def init_db(force_reseed: bool = False):
         ("budget", "INTEGER DEFAULT 0"),
         ("vote_count", "INTEGER DEFAULT 0"),
         ("trending_score", "REAL DEFAULT 0.0"),
+        ("hidden_at", "TEXT NOT NULL DEFAULT ''"),  # khác rỗng: quản trị viên đã ẩn phim
     ]:
         if col not in movie_cols:
             cur.execute(f"ALTER TABLE movies ADD COLUMN {col} {col_def}")
+
+    # Phiên đăng nhập kiểu cũ lưu token thô và không hết hạn -> hủy, người dùng đăng nhập lại
+    session_cols = {row[1] for row in cur.execute("PRAGMA table_info(auth_sessions)").fetchall()}
+    if "expires_at" not in session_cols:
+        cur.execute("DELETE FROM auth_sessions")
+        cur.execute("ALTER TABLE auth_sessions ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
 
     user_cols = {row[1] for row in cur.execute("PRAGMA table_info(users)").fetchall()}
     for col, col_def in [
@@ -201,6 +254,9 @@ def init_db(force_reseed: bool = False):
         ("excluded_until", "TEXT DEFAULT ''"),
         ("today_moods", "TEXT DEFAULT '[]'"),
         ("today_rule_text", "TEXT DEFAULT ''"),
+        ("role", "TEXT NOT NULL DEFAULT 'user'"),
+        ("locked_at", "TEXT NOT NULL DEFAULT ''"),
+        ("lock_reason", "TEXT NOT NULL DEFAULT ''"),
     ]:
         if col not in user_cols:
             cur.execute(f"ALTER TABLE users ADD COLUMN {col} {col_def}")
@@ -310,7 +366,7 @@ def _seed_data(conn: sqlite3.Connection):
     print(f"[Database] Đã seed {len(MOVIES_DATA)} phim, {len(users)} users, {len(ratings)} ratings, {len(reviews)} reviews.")
 
 
-def _row_to_movie(row: sqlite3.Row) -> dict:
+def row_to_movie(row: sqlite3.Row) -> dict:
     keys = set(row.keys())
     return {
         "id": row["id"],
@@ -340,7 +396,8 @@ def _row_to_movie(row: sqlite3.Row) -> dict:
 
 def _row_to_user(row: sqlite3.Row, rating_count: Optional[int] = None) -> dict:
     d = dict(row)
-    d.pop("password_hash", None)
+    for private in ("password_hash", "locked_at", "lock_reason"):
+        d.pop(private, None)
     d["preferred_genres"] = json.loads(d.get("preferred_genres") or "[]")
     d["preferred_moods"] = json.loads(d.get("preferred_moods") or "[]")
     d["today_moods"] = json.loads(d.get("today_moods") or "[]")
@@ -355,28 +412,34 @@ def _row_to_user(row: sqlite3.Row, rating_count: Optional[int] = None) -> dict:
     else:
         d["excluded_genres"] = json.loads(d.get("excluded_genres") or "[]")
 
+    if d.get("is_demo"):  # nhiều người dùng chung và hồ sơ hiện công khai: không đưa ra chữ người khác đã gõ
+        d["today_rule_text"] = ""
     if rating_count is not None:
         d["rating_count"] = rating_count
     return d
 
 
+_NOT_HIDDEN = "movie_id NOT IN (SELECT id FROM movies WHERE hidden_at <> '')"
+
+
 def get_all_movies() -> List[dict]:
+    """Phim đang hiện, không gồm phim quản trị viên đã ẩn."""
     conn = get_conn()
-    rows = conn.execute("SELECT * FROM movies ORDER BY popularity DESC").fetchall()
+    rows = conn.execute("SELECT * FROM movies WHERE hidden_at = '' ORDER BY popularity DESC").fetchall()
     conn.close()
-    return [_row_to_movie(r) for r in rows]
+    return [row_to_movie(r) for r in rows]
 
 
 def get_movie_by_id(movie_id: int) -> Optional[dict]:
     conn = get_conn()
-    row = conn.execute("SELECT * FROM movies WHERE id = ?", (movie_id,)).fetchone()
+    row = conn.execute("SELECT * FROM movies WHERE id = ? AND hidden_at = ''", (movie_id,)).fetchone()
     conn.close()
-    return _row_to_movie(row) if row else None
+    return row_to_movie(row) if row else None
 
 
 def get_all_ratings() -> List[Tuple[int, int, float]]:
     conn = get_conn()
-    rows = conn.execute("SELECT user_id, movie_id, rating FROM ratings").fetchall()
+    rows = conn.execute(f"SELECT user_id, movie_id, rating FROM ratings WHERE {_NOT_HIDDEN}").fetchall()
     conn.close()
     return [(r["user_id"], r["movie_id"], float(r["rating"])) for r in rows]
 
@@ -384,7 +447,7 @@ def get_all_ratings() -> List[Tuple[int, int, float]]:
 def get_all_ratings_time() -> Dict[Tuple[int, int], str]:
     """(user_id, movie_id) -> updated_at, dùng để chia train/test theo thời gian trong benchmark."""
     conn = get_conn()
-    rows = conn.execute("SELECT user_id, movie_id, updated_at FROM ratings").fetchall()
+    rows = conn.execute(f"SELECT user_id, movie_id, updated_at FROM ratings WHERE {_NOT_HIDDEN}").fetchall()
     conn.close()
     return {(r["user_id"], r["movie_id"]): str(r["updated_at"] or "") for r in rows}
 
@@ -409,7 +472,8 @@ def get_movie_reviews(movie_id: int, limit: int = 20) -> List[dict]:
     conn = get_conn()
     rows = conn.execute(
         """
-        SELECT r.*, u.display_name, u.username
+        SELECT r.id, r.movie_id, r.content, r.rating, r.sentiment_label, r.sentiment_label_vi, r.sentiment_score,
+               r.confidence, r.implied_rating, r.created_at, u.display_name
         FROM reviews r
         JOIN users u ON u.id = r.user_id
         WHERE r.movie_id = ?
@@ -477,10 +541,27 @@ def create_user_account(username: str, password: str, display_name: str) -> dict
     return get_user_by_id(uid)
 
 
-def create_auth_session(user_id: int) -> str:
-    token = secrets.token_urlsafe(32)
+def update_password_hash(user_id: int, password: str):
     conn = get_conn()
-    conn.execute("INSERT INTO auth_sessions (token, user_id) VALUES (?, ?)", (token, user_id))
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), user_id))
+    conn.commit()
+    conn.close()
+
+
+def _token_digest(token: str) -> str:
+    """CSDL chỉ giữ SHA-256 của token: lộ file .db cũng không dùng được phiên của ai."""
+    return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+
+
+def create_auth_session(user_id: int, lifetime_s: int = settings.SESSION_DAYS * 86400) -> str:
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    conn = get_conn()
+    conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+    conn.execute(
+        "INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+        (_token_digest(token), user_id, now + lifetime_s),
+    )
     conn.commit()
     conn.close()
     return token
@@ -490,7 +571,9 @@ def get_user_by_token(token: str) -> Optional[dict]:
     if not token:
         return None
     conn = get_conn()
-    row = conn.execute("SELECT user_id FROM auth_sessions WHERE token = ?", (token.strip(),)).fetchone()
+    row = conn.execute(
+        "SELECT user_id FROM auth_sessions WHERE token = ? AND expires_at > ?", (_token_digest(token), int(time.time()))
+    ).fetchone()
     conn.close()
     if not row:
         return None
@@ -501,7 +584,7 @@ def delete_auth_session(token: str):
     if not token:
         return
     conn = get_conn()
-    conn.execute("DELETE FROM auth_sessions WHERE token = ?", (token.strip(),))
+    conn.execute("DELETE FROM auth_sessions WHERE token = ?", (_token_digest(token),))
     conn.commit()
     conn.close()
 
@@ -681,6 +764,27 @@ def get_dismissed_movie_ids(user_id: int) -> List[int]:
     return [r["movie_id"] for r in rows]
 
 
+_USER_TABLES = ("ratings", "reviews", "dismissed_movies", "user_events", "bandit_genre_stats", "chat_feedback", "chat_turns", "chat_histories")
+
+
+def export_user_data(user_id: int) -> dict:
+    """Quyền xem/tải dữ liệu cá nhân: mọi thứ hệ thống đang giữ về người dùng, trừ hash mật khẩu và token."""
+    conn = get_conn()
+    data = {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t} WHERE user_id = ?", (user_id,))] for t in _USER_TABLES}
+    conn.close()
+    return {"user": get_user_by_id(user_id), **data}
+
+
+def delete_user_account(user_id: int):
+    """Quyền xóa dữ liệu cá nhân: xóa tài khoản cùng toàn bộ dữ liệu gắn với nó."""
+    conn = get_conn()
+    for t in _USER_TABLES + ("auth_sessions",):
+        conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+
+
 def reset_user_profile(user_id: int):
     conn = get_conn()
     conn.execute("DELETE FROM ratings WHERE user_id = ?", (user_id,))
@@ -688,6 +792,8 @@ def reset_user_profile(user_id: int):
     conn.execute("DELETE FROM dismissed_movies WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM user_events WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM bandit_genre_stats WHERE user_id = ?", (user_id,))
+    for t in ("chat_feedback", "chat_turns", "chat_histories"):
+        conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,))
     conn.execute(
         """
         UPDATE users
@@ -787,7 +893,7 @@ def get_all_user_events(limit: int = 25000) -> List[Tuple[int, int, str, float]]
     """Lấy toàn bộ hành vi đa kênh (Web + Chat + Review) để huấn luyện Model 2 (Multi-Behavior LightGCN)."""
     conn = get_conn()
     rows = conn.execute(
-        "SELECT user_id, movie_id, event_type, weight FROM user_events WHERE movie_id > 0 ORDER BY id DESC LIMIT ?",
+        f"SELECT user_id, movie_id, event_type, weight FROM user_events WHERE movie_id > 0 AND {_NOT_HIDDEN} ORDER BY id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     conn.close()
@@ -947,6 +1053,7 @@ def export_dpo_feedback_jsonl(out_path) -> int:
     neg = [dict(r) for r in conn.execute("SELECT * FROM chat_feedback WHERE rating_vote = -1 ORDER BY id DESC").fetchall()]
     conn.close()
     if not pos or not neg:
+        out_path.unlink(missing_ok=True)  # người dùng đã xóa dữ liệu thì file xuất cũ cũng phải mất
         return 0
     lines = []
     for i, p in enumerate(pos):

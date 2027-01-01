@@ -1,0 +1,32 @@
+{
+ "intent_vi": {
+  "n": 60,
+  "acc": 1.0,
+  "macro_f1": 1.0
+ },
+ "intent_en": {
+  "n": 21,
+  "acc": 1.0,
+  "macro_f1": 1.0
+ },
+ "sentiment_written": {
+  "n": 60,
+  "acc": 0.7333,
+  "macro_f1": 0.7287
+ },
+ "sentiment_real_reviews": {
+  "n": 1038,
+  "acc": 0.738,
+  "macro_f1": 0.6554
+ },
+ "rag_retrieval": {
+  "n": 30,
+  "recall@1": 0.7667,
+  "recall@5": 0.8333,
+  "mrr": 0.8185
+ },
+ "rag_constraints": {
+  "n_movies": 50,
+  "rate": 0.88
+ }
+}

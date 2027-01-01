@@ -1,17 +1,22 @@
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.admin import ai1
+from app.auth import AuthToken, viewer_id
+from app.config import settings
 from app.database import (
     get_all_movies,
     get_conn,
     get_movie_by_id,
     get_movie_reviews,
+    get_user_by_id,
     get_user_positive_chat_memories,
     get_user_ratings,
 )
 from app.ml.hybrid_engine import format_revenue_short
 from app.ml.vietnamese_nlp import normalize_vi, strip_accents
 from app.schemas import AIReviewRequest
+from app.security import check_llm_model, client_ip, limiter
 from app.state import app_state
 
 router = APIRouter(prefix="/api/movies", tags=["Movies"])
@@ -168,7 +173,7 @@ def list_genres():
 
 
 @router.get("/{movie_id}")
-def movie_detail(movie_id: int, user_id: int = 1):
+def movie_detail(movie_id: int, user_id: Optional[int] = None, x_auth_token: Optional[str] = AuthToken):
     movie = get_movie_by_id(movie_id)
     if not movie:
         raise HTTPException(status_code=404, detail="Không tìm thấy bộ phim")
@@ -186,7 +191,8 @@ def movie_detail(movie_id: int, user_id: int = 1):
             })
 
     reviews = get_movie_reviews(movie_id)
-    user_ratings = dict(get_user_ratings(user_id))
+    uid = viewer_id(user_id, x_auth_token)
+    user_ratings = dict(get_user_ratings(uid)) if uid else {}
 
     pos_cnt = sum(1 for r in reviews if r["sentiment_label"] == "POS")
     neg_cnt = sum(1 for r in reviews if r["sentiment_label"] == "NEG")
@@ -207,7 +213,11 @@ def movie_detail(movie_id: int, user_id: int = 1):
 
 
 @router.post("/{movie_id}/ai-review")
-async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
+async def generate_ai_movie_review(
+    movie_id: int, payload: AIReviewRequest, request: Request, x_auth_token: Optional[str] = AuthToken
+):
+    uid = viewer_id(payload.user_id, x_auth_token)
+    limiter.check(f"llm:{uid or client_ip(request)}", limit=settings.CHAT_LIMIT_PER_MINUTE, window_s=60)
     movie = get_movie_by_id(movie_id)
     if not movie:
         raise HTTPException(status_code=404, detail="Không tìm thấy bộ phim")
@@ -225,15 +235,16 @@ async def generate_ai_movie_review(movie_id: int, payload: AIReviewRequest):
     }
 
     community_reviews = get_movie_reviews(movie_id, limit=10)
-    predicted_score = round(app_state.engine.lightgcn.predict(payload.user_id, movie_id), 2)
+    predicted_score = round(app_state.engine.lightgcn.predict(uid, movie_id), 2) if uid else None
 
-    user_memories = get_user_positive_chat_memories(payload.user_id, limit=2)
-    return await app_state.chatbot.generate_dual_movie_review(
-        movie=movie,
+    # Tài khoản dùng thử có nhiều người dùng chung: câu cũ có thể là chat của người khác
+    user_memories = get_user_positive_chat_memories(uid, limit=2) if uid and not get_user_by_id(uid)["is_demo"] else []
+    return await ai1.review_movie(
+        movie,
         perspective=payload.perspective,
         ml_stats=ml_stats,
         community_reviews=community_reviews,
         user_predicted_score=predicted_score,
-        override_ollama_model=payload.ollama_model,
+        override_ollama_model=check_llm_model(payload.ollama_model),
         user_memories=user_memories,
     )

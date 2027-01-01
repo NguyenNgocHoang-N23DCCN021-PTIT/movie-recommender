@@ -1,0 +1,44 @@
+split|message|genre|country|expected
+dev|goi y phjm hanh dongg|Hành động||films
+dev|phim kinhdi|Kinh dị||films
+dev|tim fim hoathinh cho vui|Hoạt hình||films
+dev|cho xin phim langman|Lãng mạn||films
+dev|phim hanquoc||Hàn Quốc|films
+dev|phimm tinhf camr|Lãng mạn||films
+dev|phim khoahocvientuong|Khoa học viễn tưởng||films
+dev|muốn coi phim hàii hướcc|Hài hước||films
+dev|recommend a horrror moviee|Kinh dị||films
+dev|asdkjh qwe zxmcn|||not_understood
+dev|phim blarg snorf wug|||not_understood
+dev|xcvb phim qwrt plkj|||not_understood
+dev|chán quá có phim gì hay không|||ask_more
+dev|thủ đô của nước Pháp là gì|||off_topic
+dev|phim có một người đàn ông đang ngồi trên ghế|||ask_more
+dev|phim có cô gái chạy dưới mưa|||ask_more
+test|phim vientuong hay hay|Khoa học viễn tưởng||films
+test|coi fim hanhdong|Hành động||films
+test|goi y phim hoat hinhf nhat ban|Hoạt hình|Nhật Bản|films
+test|phim vietnam nha||Việt Nam|films
+test|phim nhatban nao hay||Nhật Bản|films
+test|tìm phim tâm lýy|Tâm lý||films
+test|phim haihuoc di ban|Hài hước||films
+test|fim gjat gan|Giật gân||films
+test|cho mình phim gia đìnhh|Gia đình||films
+test|phim kinhj dij|Kinh dị||films
+test|any scifi moviess|Khoa học viễn tưởng||films
+test|show me a comedyy|Hài hước||films
+test|a romanticc film pls|Lãng mạn||films
+test|phim phiuluu|Phiêu lưu||films
+test|qwpoei rutyx mznb|||not_understood
+test|phim zzkt vrrp|||not_understood
+test|lkjh movie wrtp|||not_understood
+test|fghj kltr phim bnmz|||not_understood
+test|hjkl hjkl hjkl|||not_understood
+test|tối nay xem phim gì đây|||ask_more
+test|any good movie tonight|||ask_more
+test|phim có hai người nói chuyện trong quán cà phê|||ask_more
+test|phim có chiếc xe màu đỏ chạy trên đường|||ask_more
+test|movie where someone is walking on a beach|||ask_more
+test|cách sửa máy giặt bị rò nước|||off_topic
+test|write me a python script|||off_topic
+test|giá vàng hôm nay bao nhiêu|||off_topic

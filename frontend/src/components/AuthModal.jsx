@@ -129,10 +129,10 @@ export default function AuthModal({ isOpen, onClose, demoUsers, activeUserId, on
             <input
               type="password"
               required
-              minLength={4}
+              minLength={mode === 'register' ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Tối thiểu 4 ký tự"
+              placeholder={mode === 'register' ? 'Tối thiểu 8 ký tự' : 'Mật khẩu'}
               className="w-full px-4 py-2.5 rounded-xl bg-[#090a0f] border border-white/15 text-sm text-white focus:outline-none focus:border-rose-500"
             />
           </div>

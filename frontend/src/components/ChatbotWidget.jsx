@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Send, Sparkles, Bot, Settings, Cpu, ShieldAlert, RefreshCw, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { X, Send, Sparkles, Bot, Settings, Cpu, ShieldAlert, RefreshCw, ThumbsUp, ThumbsDown, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
+import ChatHistoryBar from './ChatHistoryBar';
 import PosterImage from './PosterImage';
 
 const QUICK_CHATS = [
@@ -9,18 +10,38 @@ const QUICK_CHATS = [
   'Gợi ý phim Việt Nam hay về gia đình để xem cuối tuần',
 ];
 
-export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, onProfileSynced }) {
-  const [messages, setMessages] = useState([
-    {
-      role: 'assistant',
-      content:
-        'Xin chào! Mình là trợ lý CineMind. Bạn muốn xem phim gì hôm nay?',
-      mode: 'ready',
-      movies: [],
-    },
-  ]);
+const WELCOME = {
+  role: 'assistant',
+  content: 'Xin chào! Mình là trợ lý CineMind. Bạn muốn xem phim gì hôm nay?',
+  mode: 'ready',
+  movies: [],
+};
+const MAX_SAVED_TURNS = 100; // máy chủ nhận tối đa chừng này lượt một lần
+
+// Một lượt gồm câu hỏi và câu trả lời, cùng turnKey. Lượt đã lưu trên máy chủ có thêm turnId
+const fromSavedTurn = (turn) => {
+  const turnKey = `saved-${turn.id}`;
+  return [
+    { role: 'user', content: turn.prompt, turnKey },
+    { role: 'assistant', content: turn.response, turnKey, turnId: turn.id, movies: turn.movies },
+  ];
+};
+
+const toSavedTurn = (msg) => ({
+  prompt: msg.sourcePrompt,
+  response: msg.content.slice(0, 4000),
+  movies: msg.movies.map((m) => ({ id: m.id, match_percent: m.match_percent })),
+});
+
+export default function ChatbotWidget({ isOpen, onClose, userId, canSave, onOpenMovie, onProfileSynced }) {
+  const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [historyId, setHistoryId] = useState(null); // có giá trị nghĩa là đoạn chat đang được lưu
+  const [historyState, setHistoryState] = useState('unread'); // 'unread' | 'reading' | 'read'
+  const [updatingHistory, setUpdatingHistory] = useState(false);
+  const nextTurnKey = useRef(1);
+  const busy = loading || updatingHistory || historyState === 'reading';
   const [showSettings, setShowSettings] = useState(false);
   const [ollamaStatus, setOllamaStatus] = useState(null);
   const [selectedModel, setSelectedModel] = useState(
@@ -34,7 +55,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
       .then((st) => {
         setOllamaStatus(st);
         const saved = localStorage.getItem('cinemind_ollama_model');
-        if (!saved && st?.default_model) {
+        if (st?.default_model && !st.available_models?.includes(saved)) {
           setSelectedModel(st.default_model);
         }
       })
@@ -44,6 +65,27 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
   useEffect(() => {
     if (isOpen) refreshOllamaStatus();
   }, [isOpen]);
+
+  // Chủ tài khoản mở khung chat lần đầu: hiện lại đoạn đã lưu. Đọc lỗi thì lần mở sau thử lại
+  useEffect(() => {
+    if (!isOpen || !canSave || historyState === 'read') return undefined;
+    let active = true;
+    setHistoryState('reading');
+    api
+      .getChatHistory(userId)
+      .then((res) => {
+        if (!active) return;
+        setHistoryId(res.history_id);
+        setMessages((prev) => [WELCOME, ...res.turns.flatMap(fromSavedTurn), ...prev.slice(1)]);
+        setHistoryState('read');
+      })
+      .catch(() => active && setHistoryState('unread'));
+    return () => {
+      active = false;
+    };
+    // historyState không nằm trong danh sách: chính effect này đổi nó
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, canSave, userId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -58,24 +100,30 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
 
   const sendMessage = async (textToSend) => {
     const text = (textToSend || input).trim();
-    if (!text || loading) return;
+    if (!text || busy) return;
 
-    const userMsg = { role: 'user', content: text };
+    const turnKey = nextTurnKey.current++;
+    const userMsg = { role: 'user', content: text, turnKey };
     const nextHistory = messages
       .filter((m) => m.mode !== 'ready')
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => ({ role: m.role, content: (m.content || '').slice(0, 4000) }))
+      .slice(-12); // backend chỉ dùng vài lượt gần nhất
 
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
 
     try {
-      const res = await api.chat(userId, text, nextHistory, selectedModel || null);
+      const res = await api.chat(userId, text, nextHistory, selectedModel || null, historyId);
+      if (historyId) setHistoryId(res.history_id);
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
           content: res.reply,
+          turnKey,
+          turnId: res.turn_id,
+          notSaved: Boolean(historyId) && !res.history_saved,
           mode: res.mode,
           llmNote: res.llm_note,
           nlp: res.nlp_analysis,
@@ -89,7 +137,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
           movies: res.recommended_movies || [],
         },
       ]);
-      if (res.profile_updated && onProfileSynced) {
+      if ((res.home_updated || res.profile_updated) && onProfileSynced) {
         onProfileSynced(res.synced_signals);
       }
     } catch (err) {
@@ -98,6 +146,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
         {
           role: 'assistant',
           content: `Xin lỗi, kết nối tới máy chủ gặp sự cố: ${err.message}`,
+          turnKey,
           mode: 'error',
           movies: [],
         },
@@ -109,22 +158,70 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
 
   const handleFeedback = async (msgIdx, vote) => {
     const target = messages[msgIdx];
-    if (!target || target.feedbackVote === vote) return;
+    // Bấm 👍 là đồng ý lưu cả đoạn đang mở. Lần trước lưu lỗi thì bấm lại để thử tiếp
+    const agreesToSave = vote === 1 && canSave && !historyId;
+    if (!target || busy || (target.feedbackVote === vote && !agreesToSave)) return;
+    const updateTarget = (changes) => setMessages((prev) => prev.map((m, i) => (i === msgIdx ? { ...m, ...changes } : m)));
+    setUpdatingHistory(true);
     try {
-      const res = await api.sendChatFeedback({
-        userId,
-        prompt: target.sourcePrompt || 'Hội thoại CineMind AI',
-        response: target.content,
-        ratingVote: vote,
-        targetType: 'chat',
-      });
-      setMessages((prev) =>
-        prev.map((m, i) =>
-          i === msgIdx ? { ...m, feedbackVote: vote, feedbackNote: res.message } : m
-        )
-      );
+      if (target.feedbackVote !== vote) {
+        const res = await api.sendChatFeedback({
+          userId,
+          prompt: target.sourcePrompt || 'Hội thoại CineMind AI',
+          response: target.content.slice(0, 2000), // máy chủ nhận tối đa 2000 ký tự
+          ratingVote: vote,
+          targetType: 'chat',
+        });
+        const thanks = vote === 1 ? 'Cảm ơn bạn, trợ lý sẽ nhớ kiểu trả lời này.' : 'Cảm ơn góp ý của bạn.';
+        updateTarget({ feedbackVote: vote, feedbackId: res.feedback?.id, feedbackNote: res.feedback ? thanks : res.message });
+      }
+      if (agreesToSave) {
+        await saveConversation();
+        updateTarget({ feedbackNote: 'Đã lưu đoạn chat. Lần sau đăng nhập, bạn sẽ thấy lại ở đây.' });
+      }
     } catch {
-      // ignore transient errors
+      updateTarget({ feedbackNote: 'Chưa lưu được, bạn bấm lại giúp mình nhé.' });
+    } finally {
+      setUpdatingHistory(false);
+    }
+  };
+
+  const saveConversation = async () => {
+    const answers = messages.filter((m) => m.role === 'assistant' && m.sourcePrompt).slice(-MAX_SAVED_TURNS);
+    const res = await api.saveChatHistory(userId, answers.map(toSavedTurn));
+    const turnIds = new Map(answers.map((m, i) => [m.turnKey, res.turn_ids[i]]));
+    setMessages((prev) =>
+      prev.map((m) => (m.role === 'assistant' && turnIds.has(m.turnKey) ? { ...m, turnId: turnIds.get(m.turnKey) } : m))
+    );
+    setHistoryId(res.history_id);
+  };
+
+  // Xóa ở máy chủ trước, xong mới bỏ khỏi màn hình. Lỗi đã hiện bằng thông báo đỏ và đoạn chat giữ nguyên
+  const deleteTurn = async (msg) => {
+    if (busy) return;
+    setUpdatingHistory(true);
+    try {
+      if (msg.turnId) setHistoryId((await api.deleteChatTurn(userId, msg.turnId)).history_id);
+      else if (msg.feedbackId) await api.deleteChatFeedback(userId, msg.feedbackId);
+      setMessages((prev) => prev.filter((m) => m.turnKey !== msg.turnKey));
+    } catch {
+      // giữ nguyên đoạn chat
+    } finally {
+      setUpdatingHistory(false);
+    }
+  };
+
+  const deleteAll = async () => {
+    if (busy) return;
+    setUpdatingHistory(true);
+    try {
+      if (canSave) await api.deleteChatHistory(userId);
+      setHistoryId(null);
+      setMessages([WELCOME]);
+    } catch {
+      // giữ nguyên đoạn chat
+    } finally {
+      setUpdatingHistory(false);
     }
   };
 
@@ -281,10 +378,26 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
                 </div>
               )}
 
+              {msg.notSaved && (
+                <div className="mt-1 text-[10px] text-amber-300">Câu này chưa được lưu vào đoạn chat.</div>
+              )}
+
               {msg.feedbackNote && (
                 <div className="mt-1 text-[10px] text-emerald-300">{msg.feedbackNote}</div>
               )}
             </div>
+
+            {msg.role === 'assistant' && msg.turnKey && (
+              <button
+                type="button"
+                onClick={() => deleteTurn(msg)}
+                disabled={busy}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-rose-300 disabled:opacity-50 transition"
+                title="Xóa câu hỏi và câu trả lời này"
+              >
+                <Trash2 className="w-3 h-3" /> Xóa câu này
+              </button>
+            )}
 
             {/* Quick Follow-up Replies when Chatbot asks clarifying questions */}
             {msg.suggestedReplies?.length > 0 && idx === messages.length - 1 && !loading && (
@@ -333,6 +446,8 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
           </div>
         ))}
 
+        {historyState === 'reading' && <p className="text-xs text-slate-400">Đang mở lại đoạn chat đã lưu...</p>}
+
         {loading && (
           <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#171a29] border border-white/10 text-xs text-slate-300">
             <Sparkles className="w-4 h-4 text-rose-400 animate-spin" />
@@ -341,6 +456,14 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
         )}
         <div ref={bottomRef} />
       </div>
+
+      <ChatHistoryBar
+        canSave={canSave}
+        isSaved={Boolean(historyId)}
+        canDelete={canSave || messages.length > 1}
+        busy={busy}
+        onDeleteAll={deleteAll}
+      />
 
       {/* Quick Prompts */}
       <div className="px-4 py-2 flex gap-1.5 overflow-x-auto border-t border-white/5 bg-[#10121d]">
@@ -372,7 +495,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, onOpenMovie, on
         />
         <button
           type="submit"
-          disabled={loading || !input.trim()}
+          disabled={busy || !input.trim()}
           className="p-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white transition"
         >
           <Send className="w-4 h-4" />

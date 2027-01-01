@@ -1,16 +1,35 @@
 {
-  "uit_weight": 1.0,
-  "C": 8.0,
-  "val_acc_uit": 0.9097,
-  "val_macro_f1_uit": 0.7842,
-  "val_macro_f1_movie_weak": 0.9739,
-  "test_acc_uit": 0.8983,
-  "test_macro_f1_uit": 0.7455,
-  "n_uit_train": 11426,
-  "n_movie_weak_train": 3545,
-  "n_movie_real_train": 864,
-  "n_movie_real_val": 216,
-  "real_weight": 2.0,
-  "val_macro_f1_movie_real": 0.9724,
-  "val_acc_movie_real": 0.9722
+  "C": 2.0,
+  "rule_weight": 0.3,
+  "n_train": {
+    "vimovieabsa": 8299,
+    "hand_labeled": 24,
+    "uit_vsfc": 11426,
+    "generated": 4420
+  },
+  "val_real_reviews_ml_only": {
+    "n": 1037,
+    "acc": 0.7618,
+    "macro_f1": 0.6753
+  },
+  "val_real_reviews_full": {
+    "n": 1037,
+    "acc": 0.7319,
+    "macro_f1": 0.6408
+  },
+  "test_real_reviews_ml_only": {
+    "n": 1038,
+    "acc": 0.7447,
+    "macro_f1": 0.6446
+  },
+  "test_real_reviews_full": {
+    "n": 1038,
+    "acc": 0.7235,
+    "macro_f1": 0.6426
+  },
+  "test_uit_ml_only": {
+    "n": 3166,
+    "acc": 0.886,
+    "macro_f1": 0.7291
+  }
 }

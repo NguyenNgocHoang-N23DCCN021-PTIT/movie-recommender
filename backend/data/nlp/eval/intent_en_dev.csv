@@ -1,0 +1,18 @@
+text|label
+hello there|chitchat
+what's the weather like today|chitchat
+help me fix this bug|chitchat
+my dog is so cute|chitchat
+you are really smart|chitchat
+I had a long day at work|chitchat
+what should I watch tonight|clarify_movie
+recommend me a movie|clarify_movie
+I'm bored, any good movies?|clarify_movie
+not sure what to watch|clarify_movie
+can you suggest a film for me|clarify_movie
+Korean thriller but no horror|recommend_movie
+something funny to cheer me up|recommend_movie
+movies like Interstellar|recommend_movie
+I don't want anything scary, give me a romantic movie|recommend_movie
+just pick one for me|recommend_movie
+a film under 90 minutes|recommend_movie

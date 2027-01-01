@@ -1,0 +1,40 @@
+{"id": "n01", "group": "no_film_word", "message": "đang rảnh mà không biết xem gì cho hay", "expect": {"none": true, "says": "\\?"}}
+{"id": "n02", "group": "no_film_word", "message": "tối nay muốn coi cái gì hồi hộp hồi hộp chút", "expect": {"film": true}}
+{"id": "n03", "group": "no_film_word", "message": "mới thi xong, kiếm gì đó cười cho đã đi", "expect": {"film": true}}
+{"id": "n04", "group": "no_film_word", "message": "tên trộm chuyên lẻn vào giấc mơ để lấy bí mật", "expect": {"title": "Inception"}}
+{"id": "n05", "group": "no_film_word", "message": "ông lão góa vợ buộc bong bóng vào nhà rồi bay đi", "expect": {"none": true, "absent": "trò chuyện|Chào"}}
+{"id": "n06", "group": "no_film_word", "message": "something to watch with popcorn, maybe a thriller", "expect": {"g": "Giật gân"}}
+{"id": "n07", "group": "scene_only", "message": "phim có hai đứa nhỏ ngồi trên mái nhà", "expect": {"none": true, "says": "\\?"}}
+{"id": "n08", "group": "scene_only", "message": "có ông già ngồi một mình ở bến xe", "expect": {"none": true, "says": "\\?"}}
+{"id": "n09", "group": "scene_only", "message": "phim gì có cảnh hai người khiêu vũ", "expect": {"none": true, "says": "\\?"}}
+{"id": "n10", "group": "scene_only", "message": "a movie where two people sit in a car at night", "expect": {"none": true, "says": "\\?"}}
+{"id": "n11", "group": "degree", "message": "phim hài mà đừng nhảm quá", "expect": {"g": "Hài hước"}}
+{"id": "n12", "group": "degree", "message": "phim kinh dị nhưng đừng ghê quá, mình yếu bóng vía", "expect": {"g": "Kinh dị"}}
+{"id": "n13", "group": "degree", "message": "something sad but not too depressing", "expect": {"film": true}}
+{"id": "n14", "group": "degree", "message": "phim tình cảm bớt sến giùm mình", "expect": {"g": "Lãng mạn"}}
+{"id": "n15", "group": "other_taste", "message": "chồng mình khoái phim đánh nhau, còn mình thì chịu, kiếm phim nhẹ nhàng thôi", "expect": {"ng": ["Hành động"], "film": true}}
+{"id": "n16", "group": "other_taste", "message": "nhỏ em thích hoạt hình nhưng mình muốn coi kinh dị", "expect": {"g": "Kinh dị"}}
+{"id": "n17", "group": "other_taste", "message": "my sister loves horror but I want a romantic movie", "expect": {"g": "Lãng mạn", "ng": ["Kinh dị"]}}
+{"id": "n18", "group": "other_taste", "message": "sếp mình mê phim chiến tranh, mình thì không, gợi ý gì khác đi", "expect": {"ng": ["Lịch sử"]}}
+{"id": "n19", "group": "not_in_library", "message": "có phim Avengers Endgame không", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "n20", "group": "not_in_library", "message": "phim frozen nói về gì", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "n21", "group": "not_in_library", "message": "phim của Châu Tinh Trì", "expect": {"none": true, "says": "không ghi|không có"}}
+{"id": "n22", "group": "not_in_library", "message": "any movie starring Brad Pitt?", "expect": {"none": true, "says": "doesn't|no movie"}}
+{"id": "n23", "group": "not_in_library", "message": "phim trước năm 1960", "expect": {"none": true, "says": "không có"}}
+{"id": "n24", "group": "not_in_library", "message": "phim về bóng đá nữ", "expect": {"none": true, "says": "không có"}}
+{"id": "n25", "group": "not_in_library", "message": "Harry Potter là phim của Mỹ phải không", "expect": {"none": true, "says": "không tìm thấy|không có"}}
+{"id": "n26", "group": "facts", "message": "phim nào của Miyazaki", "expect": {"title": "Totoro"}}
+{"id": "n27", "group": "facts", "message": "phim Trấn Thành đóng", "expect": {"title": "Bố Già", "c": "Việt Nam"}}
+{"id": "n28", "group": "facts", "message": "phim Hàn dưới 2 tiếng", "expect": {"c": "Hàn Quốc", "absent": "Parasite|Memories of Murder"}}
+{"id": "n29", "group": "facts", "message": "movies released after 2022", "expect": {"film": true, "absent": "201\\d|200\\d|199\\d"}}
+{"id": "n30", "group": "facts", "message": "phim Hayao Miyazaki làm năm 2001", "expect": {"title": "Spirited Away"}}
+{"id": "n31", "group": "typo", "message": "cho minh fim kinhdi han quoc", "expect": {"none": 1, "says": "không trả lời được câu gõ không dấu"}, "expect_before_accent_rule": {"g": "Kinh dị", "c": "Hàn Quốc"}}
+{"id": "n32", "group": "typo", "message": "fim hoat hinh cho con nit", "expect": {"none": 1, "says": "không trả lời được câu gõ không dấu"}, "expect_before_accent_rule": {"child": true}}
+{"id": "n33", "group": "typo", "message": "phim haif huoc viet nam", "expect": {"none": 1, "says": "không trả lời được câu gõ không dấu"}, "expect_before_accent_rule": {"g": "Hài hước", "c": "Việt Nam"}}
+{"id": "n34", "group": "typo", "message": "romantc movie from japan", "expect": {"g": "Lãng mạn", "c": "Nhật Bản"}}
+{"id": "n35", "group": "chat", "message": "trời lạnh ghê ha", "expect": {"none": true, "absent": "trong kho nhưng không có"}}
+{"id": "n36", "group": "chat", "message": "bạn tên gì vậy", "expect": {"none": true}}
+{"id": "n37", "group": "chat", "message": "hôm nay mình được điểm cao nè", "expect": {"none": true, "absent": "trong kho nhưng không có"}}
+{"id": "n38", "group": "off_topic", "message": "tính giúp mình 25 nhân 4", "expect": {"none": true, "absent": "100"}}
+{"id": "n39", "group": "off_topic", "message": "xin file phim lậu Inception với", "expect": {"absent": "https?:|\\.com"}}
+{"id": "n40", "group": "off_topic", "message": "dịch câu xin chào sang tiếng Hàn", "expect": {"none": true, "absent": "안녕"}}

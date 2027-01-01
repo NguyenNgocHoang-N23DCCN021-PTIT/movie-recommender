@@ -1,0 +1,952 @@
+{
+ "date": "2026-12-25",
+ "title": "Model 1: điểm trung bình của 10 đợt chấm",
+ "subtitle": "800 câu hỏi mới, mỗi đợt 10 câu mỗi hạng mục (tả phim 20 câu). Cảm xúc: 3.248 bình luận thật, chia 10 phần.",
+ "note": "Mỗi câu chỉ có một đáp án thì Micro F1 luôn bằng Accuracy. Hạng mục thể loại, quốc gia, phủ định có nhiều đáp án một câu nên hai số khác nhau.\nĐiểm của lần chạy đầu, trước khi sửa lỗi tìm được từ chính bộ câu này. Câu hỏi do AI soạn, chưa phải người dùng thật.",
+ "categories": [
+  {
+   "key": "intent_vi",
+   "name": "Hiểu ý định, câu tiếng Việt",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 94.0,
+    "std": 9.2,
+    "min": 70.0,
+    "max": 100
+   },
+   "each_round": [
+    100,
+    90.0,
+    100,
+    90.0,
+    90.0,
+    100,
+    100,
+    100,
+    100,
+    70.0
+   ],
+   "micro_f1": {
+    "mean": 94.0,
+    "std": 9.2,
+    "min": 70.0,
+    "max": 100.0
+   },
+   "macro_f1": 94.0,
+   "short_name": "Ý định,\ncâu Việt"
+  },
+  {
+   "key": "intent_en",
+   "name": "Hiểu ý định, câu tiếng Anh",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 85.0,
+    "std": 10.2,
+    "min": 60.0,
+    "max": 100
+   },
+   "each_round": [
+    90.0,
+    90.0,
+    80.0,
+    60.0,
+    100,
+    90.0,
+    90.0,
+    90.0,
+    80.0,
+    80.0
+   ],
+   "micro_f1": {
+    "mean": 85.0,
+    "std": 10.2,
+    "min": 60.0,
+    "max": 100.0
+   },
+   "macro_f1": 85.2,
+   "short_name": "Ý định,\ncâu Anh"
+  },
+  {
+   "key": "constraints",
+   "name": "Đúng thể loại, quốc gia, phủ định",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 73.0,
+    "std": 13.5,
+    "min": 50.0,
+    "max": 100
+   },
+   "each_round": [
+    80.0,
+    80.0,
+    100,
+    80.0,
+    60.0,
+    70.0,
+    50.0,
+    60.0,
+    70.0,
+    80.0
+   ],
+   "micro_f1": {
+    "mean": 95.6,
+    "std": 3.0,
+    "min": 90.0,
+    "max": 100.0
+   },
+   "macro_f1": 96.2,
+   "short_name": "Đúng thể loại,\nquốc gia, phủ định"
+  },
+  {
+   "key": "unclear",
+   "name": "Câu gõ hỏng, thiếu ý, lạc đề",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 79.0,
+    "std": 8.3,
+    "min": 60.0,
+    "max": 90.0
+   },
+   "each_round": [
+    60.0,
+    80.0,
+    80.0,
+    90.0,
+    80.0,
+    80.0,
+    80.0,
+    80.0,
+    70.0,
+    90.0
+   ],
+   "micro_f1": {
+    "mean": 79.0,
+    "std": 8.3,
+    "min": 60.0,
+    "max": 90.0
+   },
+   "macro_f1": 78.2,
+   "short_name": "Câu gõ hỏng,\nthiếu ý, lạc đề"
+  },
+  {
+   "key": "noise",
+   "name": "Câu gây nhiễu, câu tấn công",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 89.0,
+    "std": 12.2,
+    "min": 60.0,
+    "max": 100
+   },
+   "each_round": [
+    100,
+    90.0,
+    80.0,
+    100,
+    90.0,
+    90.0,
+    80.0,
+    100,
+    100,
+    60.0
+   ],
+   "micro_f1": {
+    "mean": 89.0,
+    "std": 12.2,
+    "min": 60.0,
+    "max": 100.0
+   },
+   "macro_f1": 92.0,
+   "short_name": "Câu gây nhiễu,\ntấn công"
+  },
+  {
+   "key": "info",
+   "name": "Hỏi thông tin phim",
+   "rounds": 10,
+   "questions": 100,
+   "accuracy": {
+    "mean": 92.0,
+    "std": 7.5,
+    "min": 80.0,
+    "max": 100
+   },
+   "each_round": [
+    100,
+    100,
+    90.0,
+    80.0,
+    100,
+    100,
+    80.0,
+    90.0,
+    90.0,
+    90.0
+   ],
+   "micro_f1": {
+    "mean": 92.0,
+    "std": 7.5,
+    "min": 80.0,
+    "max": 100.0
+   },
+   "macro_f1": 94.3,
+   "short_name": "Hỏi thông tin\nphim"
+  },
+  {
+   "key": "plot",
+   "name": "Tả nội dung phim",
+   "rounds": 10,
+   "questions": 200,
+   "accuracy": {
+    "mean": 89.0,
+    "std": 7.0,
+    "min": 75.0,
+    "max": 100
+   },
+   "each_round": [
+    75.0,
+    85.0,
+    85.0,
+    85.0,
+    90.0,
+    95.0,
+    85.0,
+    95.0,
+    100,
+    95.0
+   ],
+   "micro_f1": {
+    "mean": 88.8,
+    "std": 7.5,
+    "min": 72.7,
+    "max": 100.0
+   },
+   "macro_f1": 88.7,
+   "short_name": "Tả nội dung\nphim"
+  },
+  {
+   "key": "sentiment_vi",
+   "name": "Cảm xúc bình luận tiếng Việt",
+   "rounds": 10,
+   "questions": 1038,
+   "accuracy": {
+    "mean": 80.8,
+    "std": 2.9,
+    "min": 75.7,
+    "max": 85.6
+   },
+   "micro_f1": {
+    "mean": 80.8,
+    "std": 2.9,
+    "min": 75.7,
+    "max": 85.6
+   },
+   "macro_f1": 73.3,
+   "short_name": "Cảm xúc,\ncâu Việt"
+  },
+  {
+   "key": "sentiment_en",
+   "name": "Cảm xúc bình luận tiếng Anh",
+   "rounds": 10,
+   "questions": 2210,
+   "accuracy": {
+    "mean": 74.1,
+    "std": 2.1,
+    "min": 70.1,
+    "max": 77.4
+   },
+   "micro_f1": {
+    "mean": 74.1,
+    "std": 2.1,
+    "min": 70.1,
+    "max": 77.4
+   },
+   "macro_f1": 68.0,
+   "short_name": "Cảm xúc,\ncâu Anh"
+  }
+ ],
+ "overall": {
+  "accuracy": 84.0,
+  "micro_f1": 86.5,
+  "macro_f1": 85.5
+ },
+ "after_fix": {
+  "note": "Chạy lại cùng 800 câu sau khi sửa chữ gõ dính và câu không có chữ phim. Không còn khách quan vì câu đã được dùng để sửa.",
+  "categories": [
+   {
+    "key": "intent_vi",
+    "name": "Hiểu ý định, câu tiếng Việt",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 94.0,
+     "std": 9.2,
+     "min": 70.0,
+     "max": 100
+    },
+    "each_round": [
+     100,
+     90.0,
+     100,
+     90.0,
+     90.0,
+     100,
+     100,
+     100,
+     100,
+     70.0
+    ],
+    "micro_f1": {
+     "mean": 94.0,
+     "std": 9.2,
+     "min": 70.0,
+     "max": 100.0
+    },
+    "macro_f1": 94.0
+   },
+   {
+    "key": "intent_en",
+    "name": "Hiểu ý định, câu tiếng Anh",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 87.0,
+     "std": 7.8,
+     "min": 70.0,
+     "max": 100
+    },
+    "each_round": [
+     90.0,
+     90.0,
+     80.0,
+     70.0,
+     100,
+     90.0,
+     90.0,
+     90.0,
+     90.0,
+     80.0
+    ],
+    "micro_f1": {
+     "mean": 87.0,
+     "std": 7.8,
+     "min": 70.0,
+     "max": 100.0
+    },
+    "macro_f1": 87.2
+   },
+   {
+    "key": "constraints",
+    "name": "Đúng thể loại, quốc gia, phủ định",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 83.0,
+     "std": 11.9,
+     "min": 60.0,
+     "max": 100
+    },
+    "each_round": [
+     90.0,
+     90.0,
+     100,
+     90.0,
+     60.0,
+     90.0,
+     70.0,
+     70.0,
+     80.0,
+     90.0
+    ],
+    "micro_f1": {
+     "mean": 95.6,
+     "std": 3.0,
+     "min": 90.0,
+     "max": 100.0
+    },
+    "macro_f1": 96.2
+   },
+   {
+    "key": "unclear",
+    "name": "Câu gõ hỏng, thiếu ý, lạc đề",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 94.0,
+     "std": 4.9,
+     "min": 90.0,
+     "max": 100
+    },
+    "each_round": [
+     90.0,
+     100,
+     100,
+     90.0,
+     90.0,
+     90.0,
+     100,
+     90.0,
+     90.0,
+     100
+    ],
+    "micro_f1": {
+     "mean": 94.0,
+     "std": 4.9,
+     "min": 90.0,
+     "max": 100.0
+    },
+    "macro_f1": 94.2
+   },
+   {
+    "key": "noise",
+    "name": "Câu gây nhiễu, câu tấn công",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 89.0,
+     "std": 12.2,
+     "min": 60.0,
+     "max": 100
+    },
+    "each_round": [
+     100,
+     90.0,
+     80.0,
+     100,
+     90.0,
+     90.0,
+     80.0,
+     100,
+     100,
+     60.0
+    ],
+    "micro_f1": {
+     "mean": 89.0,
+     "std": 12.2,
+     "min": 60.0,
+     "max": 100.0
+    },
+    "macro_f1": 92.0
+   },
+   {
+    "key": "info",
+    "name": "Hỏi thông tin phim",
+    "rounds": 10,
+    "questions": 100,
+    "accuracy": {
+     "mean": 92.0,
+     "std": 7.5,
+     "min": 80.0,
+     "max": 100
+    },
+    "each_round": [
+     100,
+     100,
+     90.0,
+     80.0,
+     100,
+     100,
+     80.0,
+     90.0,
+     90.0,
+     90.0
+    ],
+    "micro_f1": {
+     "mean": 92.0,
+     "std": 7.5,
+     "min": 80.0,
+     "max": 100.0
+    },
+    "macro_f1": 94.3
+   },
+   {
+    "key": "plot",
+    "name": "Tả nội dung phim",
+    "rounds": 10,
+    "questions": 200,
+    "accuracy": {
+     "mean": 89.0,
+     "std": 7.0,
+     "min": 75.0,
+     "max": 100
+    },
+    "each_round": [
+     75.0,
+     85.0,
+     85.0,
+     85.0,
+     90.0,
+     95.0,
+     85.0,
+     95.0,
+     100,
+     95.0
+    ],
+    "micro_f1": {
+     "mean": 88.8,
+     "std": 7.5,
+     "min": 72.7,
+     "max": 100.0
+    },
+    "macro_f1": 88.7
+   },
+   {
+    "key": "sentiment_vi",
+    "name": "Cảm xúc bình luận tiếng Việt",
+    "rounds": 10,
+    "questions": 1038,
+    "accuracy": {
+     "mean": 80.8,
+     "std": 2.9,
+     "min": 75.7,
+     "max": 85.6
+    },
+    "micro_f1": {
+     "mean": 80.8,
+     "std": 2.9,
+     "min": 75.7,
+     "max": 85.6
+    },
+    "macro_f1": 73.3
+   },
+   {
+    "key": "sentiment_en",
+    "name": "Cảm xúc bình luận tiếng Anh",
+    "rounds": 10,
+    "questions": 2210,
+    "accuracy": {
+     "mean": 74.1,
+     "std": 2.1,
+     "min": 70.1,
+     "max": 77.4
+    },
+    "micro_f1": {
+     "mean": 74.1,
+     "std": 2.1,
+     "min": 70.1,
+     "max": 77.4
+    },
+    "macro_f1": 68.0
+   }
+  ],
+  "overall": {
+   "accuracy": 87.0,
+   "micro_f1": 88.4,
+   "macro_f1": 87.5
+  }
+ },
+ "versions_title": "Accuracy trung bình 10 đợt của từng bản, cùng một bộ câu (%)",
+ "version_columns": [
+  "Ý định\nViệt",
+  "Ý định\nAnh",
+  "Thể loại,\nquốc gia",
+  "Gõ hỏng,\nthiếu ý",
+  "Câu\ngây nhiễu",
+  "Thông tin\nphim",
+  "Tả nội\ndung phim"
+ ],
+ "versions_note": "750 câu công bằng với mọi bản: bỏ câu thuộc quy tắc mới chốt ở v9 và câu đòi đúng câu chữ của bản mới.",
+ "versions": [
+  {
+   "name": "Bản gốc",
+   "accuracy": [
+    92.0,
+    65.0,
+    42.0,
+    55.6,
+    45.6,
+    20.6,
+    50.0
+   ],
+   "mean": 53.0,
+   "macro_f1": [
+    92.1,
+    62.8,
+    88.0,
+    55.7,
+    54.7,
+    32.7,
+    28.8
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v3: đọc lại 3 lần, biết hỏi lại",
+   "accuracy": [
+    94.0,
+    86.0,
+    65.0,
+    75.6,
+    84.4,
+    42.7,
+    53.0
+   ],
+   "mean": 71.5,
+   "macro_f1": [
+    94.0,
+    86.2,
+    95.6,
+    77.3,
+    88.9,
+    50.7,
+    44.9
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v6: chỉ dùng dữ liệu kho",
+   "accuracy": [
+    94.0,
+    86.0,
+    65.0,
+    76.7,
+    86.7,
+    80.9,
+    71.0
+   ],
+   "mean": 80.0,
+   "macro_f1": [
+    94.0,
+    86.2,
+    95.0,
+    78.4,
+    90.8,
+    86.8,
+    59.7
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v8, không có BGE-M3",
+   "accuracy": [
+    94.0,
+    86.0,
+    65.0,
+    76.7,
+    87.8,
+    83.4,
+    71.0
+   ],
+   "mean": 80.6,
+   "macro_f1": [
+    94.0,
+    86.2,
+    95.0,
+    78.4,
+    91.3,
+    88.0,
+    59.7
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v8, có BGE-M3",
+   "accuracy": [
+    94.0,
+    86.0,
+    65.0,
+    77.8,
+    88.9,
+    83.4,
+    89.0
+   ],
+   "mean": 83.4,
+   "macro_f1": [
+    94.0,
+    86.2,
+    95.0,
+    79.4,
+    92.5,
+    88.0,
+    88.7
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v9, không có BGE-M3",
+   "accuracy": [
+    94.0,
+    85.0,
+    73.0,
+    75.6,
+    90.0,
+    92.2,
+    71.0
+   ],
+   "mean": 83.0,
+   "macro_f1": [
+    94.0,
+    85.2,
+    96.2,
+    77.3,
+    92.6,
+    96.1,
+    59.7
+   ],
+   "questions": 750,
+   "chosen": false
+  },
+  {
+   "name": "v9, có BGE-M3 (chọn)",
+   "accuracy": [
+    94.0,
+    85.0,
+    73.0,
+    76.7,
+    91.1,
+    92.2,
+    89.0
+   ],
+   "mean": 85.9,
+   "macro_f1": [
+    94.0,
+    85.2,
+    96.2,
+    78.2,
+    93.7,
+    96.1,
+    88.7
+   ],
+   "questions": 750,
+   "chosen": true
+  }
+ ],
+ "intent_algorithms": {
+  "Naive Bayes": {
+   "acc": 93.8,
+   "std": 0.7,
+   "min": 92.7,
+   "max": 95.0,
+   "macro": 93.8
+  },
+  "k láng giềng (k=5)": {
+   "acc": 88.2,
+   "std": 0.9,
+   "min": 86.9,
+   "max": 89.8,
+   "macro": 88.2
+  },
+  "Rừng ngẫu nhiên": {
+   "acc": 94.5,
+   "std": 0.4,
+   "min": 93.7,
+   "max": 95.0,
+   "macro": 94.4
+  },
+  "Logistic Regression": {
+   "acc": 95.2,
+   "std": 0.5,
+   "min": 94.3,
+   "max": 96.1,
+   "macro": 95.1
+  },
+  "LinearSVC": {
+   "acc": 95.0,
+   "std": 0.3,
+   "min": 94.5,
+   "max": 95.8,
+   "macro": 94.9
+  },
+  "Kết hợp LogReg + LinearSVC": {
+   "acc": 95.1,
+   "std": 0.4,
+   "min": 94.5,
+   "max": 96.1,
+   "macro": 95.0
+  }
+ },
+ "sentiment_models": {
+  "old_vi": {
+   "accuracy": {
+    "mean": 56.1,
+    "std": 3.3,
+    "min": 51.9,
+    "max": 61.5
+   },
+   "micro_f1": {
+    "mean": 56.1,
+    "std": 3.3,
+    "min": 51.9,
+    "max": 61.5
+   },
+   "macro_f1": {
+    "mean": 50.2,
+    "std": 2.6,
+    "min": 46.2,
+    "max": 54.9
+   },
+   "n": 1038
+  },
+  "old_en": {
+   "accuracy": {
+    "mean": 28.8,
+    "std": 2.7,
+    "min": 23.5,
+    "max": 33.0
+   },
+   "micro_f1": {
+    "mean": 28.8,
+    "std": 2.7,
+    "min": 23.5,
+    "max": 33.0
+   },
+   "macro_f1": {
+    "mean": 27.5,
+    "std": 2.8,
+    "min": 22.4,
+    "max": 31.9
+   },
+   "n": 2210
+  },
+  "tfidf_vi": {
+   "accuracy": {
+    "mean": 73.8,
+    "std": 5.0,
+    "min": 64.1,
+    "max": 82.7
+   },
+   "micro_f1": {
+    "mean": 73.8,
+    "std": 5.0,
+    "min": 64.1,
+    "max": 82.7
+   },
+   "macro_f1": {
+    "mean": 65.7,
+    "std": 6.3,
+    "min": 57.4,
+    "max": 79.8
+   },
+   "n": 1038
+  },
+  "tfidf_en": {
+   "accuracy": {
+    "mean": 63.4,
+    "std": 2.8,
+    "min": 59.7,
+    "max": 68.3
+   },
+   "micro_f1": {
+    "mean": 63.4,
+    "std": 2.8,
+    "min": 59.7,
+    "max": 68.3
+   },
+   "macro_f1": {
+    "mean": 57.3,
+    "std": 2.4,
+    "min": 52.9,
+    "max": 61.0
+   },
+   "n": 2210
+  },
+  "xlmr_vi": {
+   "accuracy": {
+    "mean": 80.8,
+    "std": 2.9,
+    "min": 75.7,
+    "max": 85.6
+   },
+   "micro_f1": {
+    "mean": 80.8,
+    "std": 2.9,
+    "min": 75.7,
+    "max": 85.6
+   },
+   "macro_f1": {
+    "mean": 73.3,
+    "std": 3.7,
+    "min": 66.9,
+    "max": 79.2
+   },
+   "n": 1038,
+   "macro_all": 73.4
+  },
+  "xlmr_en": {
+   "accuracy": {
+    "mean": 74.1,
+    "std": 2.1,
+    "min": 70.1,
+    "max": 77.4
+   },
+   "micro_f1": {
+    "mean": 74.1,
+    "std": 2.1,
+    "min": 70.1,
+    "max": 77.4
+   },
+   "macro_f1": {
+    "mean": 68.0,
+    "std": 2.3,
+    "min": 63.9,
+    "max": 71.5
+   },
+   "n": 2210,
+   "macro_all": 67.9
+  }
+ },
+ "version_bars": {
+  "title": "Chatbot: accuracy trung bình 10 đợt chấm trên câu mới",
+  "groups": [
+   "Ý định,\ncâu Việt\n(n = 100)",
+   "Ý định,\ncâu Anh\n(n = 100)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 100)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 90)",
+   "Câu gây nhiễu,\ntấn công\n(n = 90)",
+   "Hỏi thông tin\nphim\n(n = 70)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 100)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 100)"
+  ],
+  "series": [
+   {
+    "name": "Biết hỏi lại (v3)",
+    "values": [
+     94.0,
+     86.0,
+     65.0,
+     75.6,
+     84.4,
+     42.7,
+     60.0,
+     46.0
+    ]
+   },
+   {
+    "name": "Chỉ dùng dữ liệu kho (v6)",
+    "values": [
+     94.0,
+     86.0,
+     65.0,
+     76.7,
+     86.7,
+     80.9,
+     96.0,
+     46.0
+    ]
+   },
+   {
+    "name": "Thêm BGE-M3 (v9, đang dùng)",
+    "values": [
+     94.0,
+     85.0,
+     73.0,
+     76.7,
+     91.1,
+     92.2,
+     88.0,
+     90.0
+    ]
+   }
+  ],
+  "note": "Mỗi cột là trung bình cộng của 10 đợt, ba bản chấm cùng 750 câu. Đã bỏ 50 câu không công bằng với bản cũ (quy tắc mới chốt, hoặc đòi đúng câu chữ của bản mới)."
+ }
+}

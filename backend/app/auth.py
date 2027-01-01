@@ -38,4 +38,23 @@ def optional_user_id(claimed_user_id: Optional[int], x_auth_token: Optional[str]
         return None
 
 
+def viewer_id(claimed_user_id: Optional[int], x_auth_token: Optional[str]) -> Optional[int]:
+    """Trang công khai (chi tiết phim, review): không báo lỗi, nhưng chỉ trả dữ liệu riêng cho đúng chủ."""
+    try:
+        return resolve_user_id(claimed_user_id, x_auth_token)
+    except HTTPException:
+        return None
+
+
 AuthToken = Header(default=None, alias="X-Auth-Token")
+
+
+def require_admin(x_auth_token: Optional[str]) -> dict:
+    """Đọc quyền thẳng từ kho ở từng yêu cầu, nên thu quyền hay khóa là có hiệu lực ngay."""
+    user = get_user_by_token(x_auth_token) if x_auth_token else None
+    if not user:
+        raise HTTPException(status_code=401, detail="Bạn cần đăng nhập bằng tài khoản quản trị.")
+    if user["role"] != "admin":
+        print(f"Từ chối quyền quản trị: user_id={user['id']}", flush=True)
+        raise HTTPException(status_code=403, detail="Tài khoản này không có quyền quản trị.")
+    return user

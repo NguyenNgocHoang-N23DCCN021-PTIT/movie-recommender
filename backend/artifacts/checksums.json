@@ -1,0 +1,9 @@
+{
+  "en_sentiment_movie.joblib": "a3d9f0ee30b34f9da94ad514cb87692ab611abb7d9c549ea000a5ad8ae2f0dfc",
+  "plot_encoder.onnx": "0826f8c1ab9edf1801db86c61919d4d108e8bfc0b809ec823ad366882ff0b77d",
+  "plot_encoder_tokenizer.json": "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790",
+  "sentiment_bilingual.onnx": "2659269434956e8318a525cbf8c0add6d0e811e92b9ce24c07030e0ebbcacf08",
+  "sentiment_bilingual_metrics.json": "34c845411eb2b376de1eb85c15be341e6e748021d25150dc4311ff573c778819",
+  "sentiment_bilingual_tokenizer.json": "3075bfdbd9c4f62f28a627eb5b3d50cfca56cef85f40deca1e793bccf53b436a",
+  "vi_sentiment_movie.joblib": "9b3cca260f5fe59d4fd9c88f474a540acf455fa133b37c5bd3acc08b006d948d"
+}

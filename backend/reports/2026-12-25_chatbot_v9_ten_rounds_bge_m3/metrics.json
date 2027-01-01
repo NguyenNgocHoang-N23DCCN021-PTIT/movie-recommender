@@ -1,0 +1,171 @@
+{
+ "run_id": "2026-12-25_chatbot_v9_ten_rounds_bge_m3",
+ "date": "2026-12-25",
+ "task": "chatbot",
+ "model": "v9, có BGE-M3",
+ "in_use": true,
+ "test": {
+  "intent_vi": {
+   "n": 60,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "intent_en": {
+   "n": 21,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "rag_retrieval": {
+   "n": 30,
+   "recall@1": 0.7333,
+   "recall@5": 0.8333,
+   "mrr": 0.8018
+  },
+  "rag_constraints": {
+   "rate": 0.88,
+   "n": 50
+  },
+  "reading": {
+   "n": 27,
+   "rate": 0.8889
+  },
+  "no_wrong_guess": {
+   "n": 15,
+   "rate": 1.0
+  },
+  "no_needless_question": {
+   "n": 40,
+   "rate": 0.975
+  },
+  "right_film_shown": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_present": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_absent": {
+   "n": 30,
+   "rate": 0.9
+  },
+  "rounds_intent_vi": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.94,
+   "accuracy_std": 0.092,
+   "micro_f1": 0.94,
+   "macro_f1": 0.94
+  },
+  "rounds_intent_en": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.85,
+   "accuracy_std": 0.102,
+   "micro_f1": 0.85,
+   "macro_f1": 0.852
+  },
+  "rounds_constraints": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.73,
+   "accuracy_std": 0.135,
+   "micro_f1": 0.956,
+   "macro_f1": 0.962
+  },
+  "rounds_unclear": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.79,
+   "accuracy_std": 0.083,
+   "micro_f1": 0.79,
+   "macro_f1": 0.782
+  },
+  "rounds_noise": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.89,
+   "accuracy_std": 0.122,
+   "micro_f1": 0.89,
+   "macro_f1": 0.92
+  },
+  "rounds_info": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.92,
+   "accuracy_std": 0.075,
+   "micro_f1": 0.92,
+   "macro_f1": 0.943
+  },
+  "rounds_plot": {
+   "n": 200,
+   "rounds": 10,
+   "accuracy": 0.89,
+   "accuracy_std": 0.07,
+   "micro_f1": 0.888,
+   "macro_f1": 0.887
+  }
+ },
+ "notes": [
+  "Các phép đo rounds_* là trung bình 10 đợt trên 800 câu mới, lấy điểm lần chạy đầu tiên (trước khi sửa lỗi tìm được từ bộ câu đó). Đây là số nên đưa vào báo cáo.",
+  "Sau lần chạy đầu, mã được sửa thêm hai lỗi: chữ gõ dính ('kinhdị') và câu không có chữ 'phim' ('hoạt hình Mỹ'). Điểm chạy lại nằm ở after_fix trong rounds_metrics.json, không còn khách quan.",
+  "Các phép đo còn lại dùng bộ câu nhỏ đã được xem nhiều lần, chỉ để kiểm tra không bị kém đi. Ý định 100% ở đây không phải điểm trên câu lạ.",
+  "Bộ câu nhiễu holdout7 (40 câu mới) đo lần đầu đúng 38/40.",
+  "Bộ 27 câu gõ hỏng (reading) giảm từ 96,3% xuống 88,9% vì 2 câu gõ không dấu nay bị từ chối theo quy tắc mới, đáp án cũ vẫn đòi ra phim.",
+  "Đo khi không bật Qwen. Câu hỏi do AI soạn."
+ ],
+ "comparison": {
+  "title": "Chatbot trên các tập đánh giá",
+  "groups": [
+   "Ý định, câu Việt\n(n = 60)",
+   "Ý định, câu Anh\n(n = 21)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 50)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 27)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 15)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 30)",
+   "Câu mới, phim không\ncó: không đoán bừa\n(n = 30)",
+   "Câu mới, phim có\ntrong kho: ra đúng\n(n = 30)"
+  ],
+  "versions": [
+   {
+    "name": "Hiểu điều kiện loại trừ",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.7667,
+     0.9333,
+     0.5333
+    ]
+   },
+   {
+    "name": "Tên rút gọn, có BGE-M3",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.9667,
+     0.9,
+     0.9667
+    ]
+   },
+   {
+    "name": "v9, có BGE-M3",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.8889,
+     1.0,
+     0.9667,
+     0.9,
+     0.9667
+    ]
+   }
+  ]
+ }
+}

@@ -15,7 +15,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
 from app.config import ARTIFACTS_DIR, settings
-from app.ml.vietnamese_nlp import normalize_vi, strip_accents
+from app.textutils import normalize_vi, strip_accents
 
 
 class SemanticMovieIndex:
@@ -25,6 +25,7 @@ class SemanticMovieIndex:
         self.tfidf_word: TfidfVectorizer | None = None
         self.tfidf_char: TfidfVectorizer | None = None
         self.svd: TruncatedSVD | None = None
+        self.lexical_matrix = None  # TF-IDF word+char thưa cho truy xuất RAG
 
         self.tfidf_matrix: np.ndarray | None = None  # Sparse/Dense TF-IDF cho Content-Based cổ điển
         self.lsa_vectors: np.ndarray | None = None  # LSA dense fallback cho query encoding nếu thiếu Transformer
@@ -81,6 +82,9 @@ class SemanticMovieIndex:
         from scipy.sparse import hstack
         X_combined = hstack([X_word * 1.2, X_char * 0.6]).tocsr()
         self.tfidf_matrix = normalize(X_word, norm="l2").toarray()
+        # Ma trận thưa word+char KHÔNG nén: dùng cho RAG. LSA 48 chiều bóp mất chi tiết cốt truyện khi kho phim lớn
+        # (đo trên ~970 phim: recall@5 của LSA 0,13 so với 0,73 của TF-IDF).
+        self.lexical_matrix = normalize(X_combined, norm="l2").tocsr()
 
         # 2. Luôn tính sẵn LSA dense fallback để đảm bảo encode_query không bao giờ lỗi chiều
         n_comp = min(48, len(movies) - 1, X_combined.shape[1] - 1)
@@ -121,15 +125,14 @@ class SemanticMovieIndex:
         else:
             self.semantic_vectors = self.lsa_vectors
 
-    def _encode_query_lsa(self, query_text: str) -> np.ndarray:
+    def _encode_query_lexical(self, query_text: str):
+        from scipy.sparse import hstack
+
         norm = normalize_vi(query_text)
         q_doc = f"{norm} {strip_accents(norm)}"
-        q_w = self.tfidf_word.transform([q_doc])
-        q_c = self.tfidf_char.transform([q_doc])
-        from scipy.sparse import hstack
-        q_comb = hstack([q_w * 1.2, q_c * 0.6])
-        dense = self.svd.transform(q_comb)
-        return normalize(dense, norm="l2")[0].astype(np.float32)
+        return normalize(
+            hstack([self.tfidf_word.transform([q_doc]) * 1.2, self.tfidf_char.transform([q_doc]) * 0.6]), norm="l2"
+        ).tocsr()
 
     def search_by_text(self, query_text: str, top_k: int = 20) -> List[Tuple[int, float]]:
         if self.semantic_vectors is None:
@@ -149,9 +152,8 @@ class SemanticMovieIndex:
                 top_idx = np.argsort(-scores)[:top_k]
                 return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
 
-        # Fallback an toàn bằng LSA khi dùng artifact embeddings nhưng chưa cài SentenceTransformer local
-        q_lsa = self._encode_query_lsa(query_text)
-        scores = self.lsa_vectors @ q_lsa
+        # Không có Transformer: so khớp TF-IDF word+char trực tiếp (không qua LSA)
+        scores = np.asarray((self.lexical_matrix @ self._encode_query_lexical(query_text).T).todense()).ravel()
         top_idx = np.argsort(-scores)[:top_k]
         return [(self.movie_ids[i], float(scores[i])) for i in top_idx]
 

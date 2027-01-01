@@ -1,0 +1,21 @@
+split|country|genre|not_genre|not_country|query
+dev|Việt Nam||||muốn xem phim Việt Nam
+dev|Hàn Quốc|Giật gân|Kinh dị||phim Hàn giật gân không kinh dị
+dev|Nhật Bản|Hoạt hình|||phim hoạt hình Nhật Bản
+dev||Hài hước||Mỹ|phim hài không phải phim Mỹ
+dev||Lãng mạn|Hoạt hình||phim lãng mạn nhưng đừng hoạt hình
+dev||Âm nhạc|||phim âm nhạc
+dev||Kinh dị|||phim kinh dị rùng rợn
+dev|||Tâm lý||trừ phim tâm lý ra gì cũng được
+test|Việt Nam|Gia đình|||phim gia đình Việt Nam
+test|Hàn Quốc||||tối nay coi phim Hàn Quốc
+test|Nhật Bản||||cho mình phim Nhật cảm động
+test||Hình sự||Mỹ|phim hình sự, không xem phim Mỹ
+test||Khoa học viễn tưởng|Hài hước||phim khoa học viễn tưởng không hài
+test||Hành động|||phim hành động mãn nhãn
+test||Hoạt hình|Lãng mạn||phim hoạt hình không tình cảm
+test|Việt Nam|Hài hước|||phim hài Việt Nam vui vẻ
+dev|Hàn Quốc|Giật gân|Kinh dị||Korean thriller but no horror
+dev||Lãng mạn|||I don't want anything scary, give me a romantic movie
+test|Nhật Bản|Hoạt hình|||a Japanese animated movie
+test||Khoa học viễn tưởng|Lãng mạn||sci-fi movies without romance

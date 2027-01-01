@@ -18,6 +18,7 @@ frontend/.env
 
 # Local SQLite database & trained artifacts (tự động tạo lại khi chạy app)
 backend/data/cinemind.db
+backend/data/model_choice.json
 backend/data/external/
 backend/artifacts/*.pt
 
@@ -30,3 +31,10 @@ Thumbs.db
 # Dữ liệu phát sinh khi chạy (phản hồi 👍/👎 của chatbot & cache khởi động nhanh)
 backend/artifacts/dpo_feedback.jsonl
 backend/artifacts/.model2_startup_cache.joblib
+
+# Mô hình cảm xúc Việt + Anh từ Colab (vượt giới hạn 100 MB của GitHub)
+backend/artifacts/sentiment_bilingual*
+backend/artifacts/plot_encoder*
+
+# Mô hình tải từ Colab, quá lớn cho GitHub
+*.zip

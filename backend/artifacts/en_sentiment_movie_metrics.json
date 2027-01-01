@@ -1,0 +1,15 @@
+{
+  "dataset": "SST-5 (Socher et al., EMNLP 2013)",
+  "C": 0.5,
+  "n_train": 8531,
+  "val": {
+    "n": 854,
+    "acc": 0.6382,
+    "macro_f1": 0.5861
+  },
+  "test": {
+    "n": 2210,
+    "acc": 0.6353,
+    "macro_f1": 0.5725
+  }
+}

@@ -1,0 +1,379 @@
+{
+ "version": "v9.7",
+ "measured": {
+  "version": "v9",
+  "run_id": "2026-12-25_chatbot_v9_ten_rounds_bge_m3",
+  "date": "2026-12-25",
+  "overall": {
+   "accuracy": 84.0,
+   "micro_f1": 86.5,
+   "macro_f1": 85.5
+  },
+  "how": "Trung bình 10 đợt chấm trên 800 câu hỏi mới và 3.248 bình luận thật.",
+  "caveat": "Điểm đo ở bản v9, trước các bản vá lỗi từ v9.1 đến v9.7. Bản đang chạy chấm lại trên đúng 800 câu này được 91,2%, nhưng các câu đó đã được dùng để tìm lỗi nên không lấy làm điểm chính. 800 câu hỏi do AI soạn, chưa phải câu của người dùng thật.",
+  "categories": [
+   {
+    "key": "intent_vi",
+    "name": "Hiểu ý định, câu tiếng Việt",
+    "questions": 100,
+    "accuracy": 94.0,
+    "lowest": 70.0,
+    "highest": 100
+   },
+   {
+    "key": "intent_en",
+    "name": "Hiểu ý định, câu tiếng Anh",
+    "questions": 100,
+    "accuracy": 85.0,
+    "lowest": 60.0,
+    "highest": 100
+   },
+   {
+    "key": "constraints",
+    "name": "Đúng thể loại, quốc gia, phủ định",
+    "questions": 100,
+    "accuracy": 73.0,
+    "lowest": 50.0,
+    "highest": 100
+   },
+   {
+    "key": "unclear",
+    "name": "Câu gõ hỏng, thiếu ý, lạc đề",
+    "questions": 100,
+    "accuracy": 79.0,
+    "lowest": 60.0,
+    "highest": 90.0
+   },
+   {
+    "key": "noise",
+    "name": "Câu gây nhiễu, câu tấn công",
+    "questions": 100,
+    "accuracy": 89.0,
+    "lowest": 60.0,
+    "highest": 100
+   },
+   {
+    "key": "info",
+    "name": "Hỏi thông tin phim",
+    "questions": 100,
+    "accuracy": 92.0,
+    "lowest": 80.0,
+    "highest": 100
+   },
+   {
+    "key": "plot",
+    "name": "Tả nội dung phim",
+    "questions": 200,
+    "accuracy": 89.0,
+    "lowest": 75.0,
+    "highest": 100
+   },
+   {
+    "key": "sentiment_vi",
+    "name": "Cảm xúc bình luận tiếng Việt",
+    "questions": 1038,
+    "accuracy": 80.8,
+    "lowest": 75.7,
+    "highest": 85.6
+   },
+   {
+    "key": "sentiment_en",
+    "name": "Cảm xúc bình luận tiếng Anh",
+    "questions": 2210,
+    "accuracy": 74.1,
+    "lowest": 70.1,
+    "highest": 77.4
+   }
+  ]
+ },
+ "versions": {
+  "note": "Cùng 750 câu hỏi cho mọi bản, nên không so thẳng với điểm chung 84,0%. Mỗi bản là một bộ mã khác nên chỉ xem điểm, không chạy lại từ đây được.",
+  "list": [
+   {
+    "name": "Bản gốc",
+    "accuracy": 53.0,
+    "chosen": false
+   },
+   {
+    "name": "v3: đọc lại 3 lần, biết hỏi lại",
+    "accuracy": 71.5,
+    "chosen": false
+   },
+   {
+    "name": "v6: chỉ dùng dữ liệu kho",
+    "accuracy": 80.0,
+    "chosen": false
+   },
+   {
+    "name": "v8, không có BGE-M3",
+    "accuracy": 80.6,
+    "chosen": false
+   },
+   {
+    "name": "v8, có BGE-M3",
+    "accuracy": 83.4,
+    "chosen": false
+   },
+   {
+    "name": "v9, không có BGE-M3",
+    "accuracy": 83.0,
+    "chosen": false
+   },
+   {
+    "name": "v9, có BGE-M3",
+    "accuracy": 85.9,
+    "chosen": true
+   }
+  ]
+ },
+ "tasks": [
+  {
+   "id": "understanding",
+   "name": "Hiểu câu hỏi",
+   "job": "Phân biệt câu nói về phim với câu chuyện trò, rồi rút ra thể loại, quốc gia, tâm trạng.",
+   "abilities": [
+    "Nhận ra thể loại, quốc gia, tâm trạng, kể cả thứ người dùng muốn tránh",
+    "Sửa chữ gõ dính, gõ sai; đọc tối đa 3 cách trước khi nói là chưa hiểu",
+    "Trả lời đạo diễn, diễn viên, năm, thời lượng theo dữ liệu trong kho",
+    "Hiểu câu hỏi nối tiếp về phim vừa nhắc, như \"đạo diễn phim đó là ai\"",
+    "Không hiểu hoặc ngoài chuyện phim thì chép lại câu đó và xin giải thích",
+    "Chặn câu cài lệnh và câu hỏi thông tin riêng tư"
+   ],
+   "examples": [
+    "Chiều nay đi đá banh vui quá",
+    "Tối nay xem gì cho đỡ chán"
+   ],
+   "measured_on": "383 câu, train và chấm thử 50 lần",
+   "details": "Sáu bộ phân loại này học từ cùng bộ câu mẫu, đọc câu bằng TF-IDF (tần suất từ và cụm ký tự). Bộ luật rút thể loại, quốc gia, phủ định thì giữ nguyên khi đổi mô hình. Bản đang chạy học thêm 824 câu của nhóm, tổng cộng 1.207 câu. Kiểm định chéo trên bộ câu mới, bản kết hợp đúng 98,5%; năm mô hình còn lại chưa chấm lại nên điểm ở trên vẫn là điểm trên 383 câu.",
+   "choices": [
+    {
+     "id": "combined",
+     "name": "Kết hợp LogReg + LinearSVC",
+     "idea": "Hai mô hình cùng chấm rồi lấy trung bình.",
+     "why": "Được chọn vì thuộc nhóm điểm cao nhất. Ba cách đầu bảng chỉ lệch nhau 0,1 đến 0,2 điểm.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 95.1
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "logreg",
+     "name": "Logistic Regression",
+     "idea": "Cộng điểm từng từ rồi đổi ra xác suất.",
+     "why": "Điểm coi như ngang bản kết hợp.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 95.2
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "linear_svc",
+     "name": "LinearSVC",
+     "idea": "Vẽ một ranh giới tách hai loại câu.",
+     "why": "Điểm coi như ngang bản kết hợp.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 95.0
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "random_forest",
+     "name": "Rừng ngẫu nhiên",
+     "idea": "Nhiều cây quyết định cùng bỏ phiếu.",
+     "why": "Không chọn vì thấp hơn nhóm đầu một chút.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 94.5
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "naive_bayes",
+     "name": "Naive Bayes",
+     "idea": "Đếm xem mỗi từ hay gặp ở loại câu nào.",
+     "why": "Không chọn vì thấp hơn nhóm đầu hơn 1 điểm.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 93.8
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "knn",
+     "name": "k láng giềng gần nhất",
+     "idea": "Tìm 5 câu mẫu giống nhất rồi làm theo số đông.",
+     "why": "Không chọn vì điểm thấp nhất trong sáu cách.",
+     "scores": [
+      {
+       "label": "Nhận đúng câu có nói về phim hay không",
+       "accuracy": 88.2
+      }
+     ],
+     "runnable": true
+    }
+   ]
+  },
+  {
+   "id": "plot",
+   "name": "Tìm phim theo lời tả",
+   "job": "So nội dung người dùng tả với tóm tắt từng phim trong kho, đủ giống mới đưa ra.",
+   "abilities": [
+    "Tìm phim khi chỉ nhớ cốt truyện, không nhớ tên",
+    "Tìm bằng tiếng Anh trên tóm tắt tiếng Việt",
+    "Nói thẳng là kho không có khi không phim nào đủ giống"
+   ],
+   "examples": [
+    "Phim về gia đình nghèo lần lượt vào làm thuê cho nhà giàu",
+    "A movie about a thief who steals secrets by entering people's dreams",
+    "Phim về chú chó biết lái máy bay chở thư"
+   ],
+   "measured_on": "200 lời tả phim, 100 có trong kho và 100 không có",
+   "details": "Mỗi cách có ngưỡng giống riêng, đổi mô hình là đổi luôn ngưỡng. BGE-M3 cần 0,58 điểm, TF-IDF cần 0,145 điểm.",
+   "choices": [
+    {
+     "id": "bge_m3",
+     "name": "BGE-M3",
+     "idea": "So theo nghĩa, khác chữ vẫn nhận ra. Đọc được cả tiếng Anh.",
+     "why": "Được chọn vì tìm ra phim có trong kho 90%, so với 46% của TF-IDF. Đổi lại, nhận đúng phim không có trong kho giảm từ 96% xuống 88%.",
+     "scores": [
+      {
+       "label": "Tìm đúng phim hoặc nói đúng là kho không có",
+       "accuracy": 89.0
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "tfidf",
+     "name": "TF-IDF",
+     "idea": "So theo từng chữ trùng nhau.",
+     "why": "Không chọn vì tả bằng chữ khác với tóm tắt là hay bỏ sót.",
+     "scores": [
+      {
+       "label": "Tìm đúng phim hoặc nói đúng là kho không có",
+       "accuracy": 71.0
+      }
+     ],
+     "runnable": true
+    }
+   ]
+  },
+  {
+   "id": "sentiment",
+   "name": "Cảm xúc bình luận",
+   "job": "Đọc bình luận phim và xếp vào khen, chê hoặc trung lập.",
+   "abilities": [
+    "Đọc bình luận tiếng Việt và tiếng Anh",
+    "Cho biết mức chắc chắn của từng kết quả",
+    "Chỉ ra từ khen, từ chê trong câu tiếng Việt"
+   ],
+   "examples": [
+    "Phim dở, xem phí tiền",
+    "Hình ảnh đẹp nhưng kịch bản hơi đuối",
+    "A wonderful movie with a great cast"
+   ],
+   "measured_on": "1.038 bình luận tiếng Việt và 2.210 câu tiếng Anh có thật",
+   "details": "XLM-RoBERTa được train trên Colab với ViMovieABSA (Việt) và SST-5 (Anh). Đổi mô hình chỉ ảnh hưởng bình luận chấm từ lúc đó, bình luận cũ giữ kết quả cũ.",
+   "choices": [
+    {
+     "id": "xlmr",
+     "name": "XLM-RoBERTa",
+     "idea": "Mạng nơ-ron đọc cả câu, một mô hình cho hai thứ tiếng.",
+     "why": "Được chọn vì cao nhất ở cả tiếng Việt và tiếng Anh.",
+     "scores": [
+      {
+       "label": "Bình luận tiếng Việt",
+       "accuracy": 80.8
+      },
+      {
+       "label": "Bình luận tiếng Anh",
+       "accuracy": 74.1
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "tfidf",
+     "name": "TF-IDF + học máy",
+     "idea": "Chấm theo từ khen, từ chê hay gặp, mỗi tiếng một mô hình.",
+     "why": "Không chọn vì thấp hơn, nhưng nhẹ nên dùng thay khi mô hình chính không nạp được.",
+     "scores": [
+      {
+       "label": "Bình luận tiếng Việt",
+       "accuracy": 73.8
+      },
+      {
+       "label": "Bình luận tiếng Anh",
+       "accuracy": 63.4
+      }
+     ],
+     "runnable": true
+    },
+    {
+     "id": "original",
+     "name": "Bản đầu tiên",
+     "idea": "Bản có sẵn trước khi train lại, chưa hỗ trợ tiếng Anh.",
+     "why": "Chỉ xem điểm, mã cũ không còn trong bản đang chạy.",
+     "scores": [
+      {
+       "label": "Bình luận tiếng Việt",
+       "accuracy": 56.1
+      },
+      {
+       "label": "Bình luận tiếng Anh",
+       "accuracy": 28.8
+      }
+     ],
+     "runnable": false
+    }
+   ]
+  },
+  {
+   "id": "qwen",
+   "name": "Trò chuyện và viết nhận xét",
+   "job": "Trả lời chuyện xã giao và viết nhận xét phim từ dữ liệu trong kho. Không được chọn phim.",
+   "abilities": [
+    "Trò chuyện xã giao tiếng Việt và tiếng Anh",
+    "Viết nhận xét hai góc nhìn, chuyên gia và khán giả",
+    "Không được chọn phim; câu viết ra phải qua bước kiểm tra, không đạt thì thay bằng câu soạn sẵn"
+   ],
+   "examples": [
+    "Chào bạn, hôm nay mình hơi mệt",
+    "How are you today?"
+   ],
+   "measured_on": "",
+   "details": "Qwen2.5 3B chạy trên máy qua Ollama, câu hỏi không gửi ra ngoài. Phần này chưa có bộ chấm riêng.",
+   "choices": [
+    {
+     "id": "on",
+     "name": "Qwen2.5 3B",
+     "idea": "Mô hình ngôn ngữ tự viết câu trả lời.",
+     "why": "Được chọn để trò chuyện tự nhiên hơn. Câu viết ra phải qua bước kiểm tra.",
+     "scores": [],
+     "runnable": true
+    },
+    {
+     "id": "off",
+     "name": "Câu soạn sẵn",
+     "idea": "Tắt Qwen, chatbot dùng câu có sẵn.",
+     "why": "Trả lời ngay, nhưng câu chữ lặp lại và kém tự nhiên.",
+     "scores": [],
+     "runnable": true
+    }
+   ]
+  }
+ ]
+}

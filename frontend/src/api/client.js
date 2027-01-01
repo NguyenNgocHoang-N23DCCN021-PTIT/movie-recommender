@@ -10,7 +10,19 @@ export function setStoredToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-async function request(path, options = {}) {
+// Trình duyệt quen có bộ đếm gõ sai mật khẩu riêng, nên người lạ gõ sai không làm chủ tài khoản bị chặn
+const DEVICE_KEY = 'cinemind_device_token';
+
+async function signIn(path, body) {
+  const res = await request(path, {
+    method: 'POST',
+    body: JSON.stringify({ ...body, device_token: localStorage.getItem(DEVICE_KEY) || '' }),
+  });
+  if (res.device_token) localStorage.setItem(DEVICE_KEY, res.device_token);
+  return res;
+}
+
+export async function request(path, options = {}) {
   const token = getStoredToken();
   const res = await fetch(`${BASE}${path}`, {
     headers: {
@@ -24,7 +36,8 @@ async function request(path, options = {}) {
     let msg = `HTTP ${res.status}`;
     try {
       const data = await res.json();
-      msg = data.detail || JSON.stringify(data);
+      // Dữ liệu nhập sai thì máy chủ trả một danh sách chi tiết kỹ thuật, không đưa thẳng ra cho người dùng
+      msg = typeof data.detail === 'string' ? data.detail : 'Thông tin nhập chưa hợp lệ, bạn kiểm tra lại nhé.';
     } catch {
       msg = (await res.text()) || msg;
     }
@@ -32,7 +45,7 @@ async function request(path, options = {}) {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cinemind-api-error', { detail: { path, status: res.status, message: msg } }));
     }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res.json();
 }
@@ -40,16 +53,8 @@ async function request(path, options = {}) {
 export const api = {
   // Auth
   getMe: () => request('/auth/me'),
-  register: (username, password, displayName) =>
-    request('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ username, password, display_name: displayName }),
-    }),
-  login: (username, password) =>
-    request('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    }),
+  register: (username, password, displayName) => signIn('/auth/register', { username, password, display_name: displayName }),
+  login: (username, password) => signIn('/auth/login', { username, password }),
   demoLogin: (userId) => request(`/auth/demo/${userId}`, { method: 'POST' }),
   logout: () => request('/auth/logout', { method: 'POST' }),
 
@@ -147,7 +152,7 @@ export const api = {
 
   // Chatbot (Model 1: Ollama Local LLM + Episodic Memory / DPO Feedback)
   getOllamaStatus: () => request('/chat/ollama-status'),
-  chat: (userId, message, history = [], ollamaModel = null) =>
+  chat: (userId, message, history = [], ollamaModel = null, historyId = null) =>
     request('/chat', {
       method: 'POST',
       body: JSON.stringify({
@@ -155,8 +160,14 @@ export const api = {
         message,
         history,
         ollama_model: ollamaModel || undefined,
+        history_id: historyId || undefined,
       }),
     }),
+  getChatHistory: (userId) => request(`/chat/history?user_id=${userId}`),
+  saveChatHistory: (userId, turns) => request('/chat/history', { method: 'POST', body: JSON.stringify({ user_id: userId, turns }) }),
+  deleteChatHistory: (userId) => request(`/chat/history?user_id=${userId}`, { method: 'DELETE' }),
+  deleteChatTurn: (userId, turnId) => request(`/chat/history/turns/${turnId}?user_id=${userId}`, { method: 'DELETE' }),
+  deleteChatFeedback: (userId, feedbackId) => request(`/chat/feedback/${feedbackId}?user_id=${userId}`, { method: 'DELETE' }),
   sendChatFeedback: ({ userId, prompt, response, ratingVote, targetType = 'chat', movieId = 0, comment = '' }) =>
     request('/chat/feedback', {
       method: 'POST',

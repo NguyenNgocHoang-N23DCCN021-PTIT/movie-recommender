@@ -10,28 +10,18 @@ Mô-đun Xử lý Ngôn ngữ Tự nhiên Tiếng Việt của Model 1:
 """
 
 from __future__ import annotations
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.config import ARTIFACTS_DIR
-from app.ml.movie_sentiment import NEG_WORDS, MovieSentimentRules
+from app.config import ARTIFACTS_DIR, settings
+from app.ml.language import detect_language
+from app.ml.model_choice import chosen
+from app.ml.movie_sentiment import LABELS, NEG_WORDS, MovieSentimentRules
 from app.ml.movie_sentiment import combine as combine_sentiment
 from app.ml.query_understanding import QueryUnderstanding, RuleQueryParser, tokenize
-
-
-def strip_accents(text: str) -> str:
-    text = text.replace("đ", "d").replace("Đ", "D")
-    nfkd = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in nfkd if not unicodedata.combining(c))
-
-
-def normalize_vi(text: str) -> str:
-    text = text.lower().strip()
-    text = re.sub(r"[^\w\sÀ-ỹ]", " ", text)
-    text = re.sub(r"\s+", " ", text)
-    return text
+from app.ml.transformer_sentiment import load_transformer_sentiment
+from app.security import load_trusted_joblib
+from app.textutils import normalize_vi, strip_accents  # noqa: F401 (nơi khác vẫn import từ đây)
 
 
 @dataclass
@@ -71,6 +61,16 @@ class VietnameseNLP:
         self._movie_ml = None
         self._movie_ml_name = ""
         self._try_load_movie_ml()
+        # Bộ Việt + Anh huấn luyện trên Colab, có thì ưu tiên
+        self._bilingual_ml = load_transformer_sentiment() if settings.SENTIMENT_TRANSFORMER else None
+        # Phiên bản tiếng Anh (học từ SST-5)
+        self._en_ml = None
+        self._en_ml_name = ""
+        try:
+            bundle = load_trusted_joblib(ARTIFACTS_DIR / "en_sentiment_movie.joblib")
+            self._en_ml, self._en_ml_name = bundle["pipeline"], bundle.get("model_name", "English ML")
+        except Exception as e:
+            print(f"[VietnameseNLP] Không có bộ cảm xúc tiếng Anh: {e}")
 
     def _try_load_movie_ml(self):
         path = ARTIFACTS_DIR / "vi_sentiment_movie.joblib"
@@ -78,9 +78,7 @@ class VietnameseNLP:
             print("[VietnameseNLP] Chưa có vi_sentiment_movie.joblib -> chạy scripts/train_movie_sentiment.py; tạm dùng luật miền phim.")
             return
         try:
-            import joblib
-
-            bundle = joblib.load(path)
+            bundle = load_trusted_joblib(path)
             self._movie_ml = bundle["pipeline"]
             self._movie_ml_name = bundle.get("model_name", "Movie-domain ML")
         except Exception as e:
@@ -107,7 +105,41 @@ class VietnameseNLP:
                 implied_rating=3.0,
                 engine="empty-text",
             )
+        if self._bilingual_ml is not None and chosen("sentiment") == "xlmr":
+            return self.analyze_sentiment_bilingual(cleaned)
+        if self._en_ml is not None and detect_language(cleaned) == "en":
+            return self.analyze_sentiment_en(cleaned)
         return self.analyze_sentiment_v2(cleaned)
+
+    def analyze_sentiment_bilingual(self, text: str) -> SentimentResult:
+        """Cảm xúc bằng XLM-RoBERTa; luật chỉ dùng để chỉ ra từ khen, chê trong câu tiếng Việt."""
+        probs = self._bilingual_ml.predict_proba(text)
+        hits = list(dict.fromkeys(self.movie_rules.analyze(text)["hits"])) if detect_language(text) == "vi" else []
+        neg_hits = [h for h in hits if h.startswith("không ") and not h.startswith("không có gì") or h in NEG_WORDS]
+        return self._result_from_probs(probs, self._bilingual_ml.name, [h for h in hits if h not in neg_hits][:5], neg_hits[:5])
+
+    def analyze_sentiment_en(self, text: str) -> SentimentResult:
+        """Cảm xúc bình luận tiếng Anh: TF-IDF + LogReg học trên SST-5."""
+        p = self._en_ml.predict_proba([" ".join(tokenize(text.replace("’", "'")))])[0]
+        probs = {str(c): float(x) for c, x in zip(self._en_ml.classes_, p)}
+        return self._result_from_probs(probs, self._en_ml_name)
+
+    @staticmethod
+    def _result_from_probs(probs: Dict[str, float], engine: str, positive: Optional[List[str]] = None,
+                           negative: Optional[List[str]] = None) -> SentimentResult:
+        label = max(LABELS, key=probs.get)
+        score = probs["POS"] - probs["NEG"]
+        return SentimentResult(
+            label=label,
+            label_vi={"POS": "Tích cực", "NEG": "Tiêu cực", "NEU": "Trung lập"}[label],
+            score=score,
+            confidence=probs[label],
+            implied_rating=max(1.0, min(5.0, 3.0 + score * 2.0)),
+            engine=engine,
+            matched_positive=positive or [],
+            matched_negative=negative or [],
+            ml_probabilities={k: round(v, 3) for k, v in probs.items()},
+        )
 
     def analyze_sentiment_v2(self, text: str) -> "SentimentResult":
         """Cảm xúc bình luận phim v2: luật theo mệnh đề (phủ định, tương phản, lóng) + ML thích nghi miền."""
