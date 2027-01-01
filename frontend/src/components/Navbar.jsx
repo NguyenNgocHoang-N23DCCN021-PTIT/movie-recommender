@@ -6,6 +6,7 @@ import {
   MessageSquareText,
   LogIn,
   LogOut,
+  Settings,
   SlidersHorizontal,
   UserCircle2,
 } from 'lucide-react';
@@ -90,6 +91,17 @@ export default function Navbar({
                   </div>
                 </div>
               </button>
+
+              {isAuthenticated && currentUser.role === 'admin' && (
+                <a
+                  href="/admin"
+                  className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition"
+                  title="Trang quản trị"
+                  aria-label="Trang quản trị"
+                >
+                  <Settings className="w-4 h-4" />
+                </a>
+              )}
 
               {isAuthenticated && (
                 <button

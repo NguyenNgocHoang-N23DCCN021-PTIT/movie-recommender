@@ -18,6 +18,7 @@ frontend/.env
 
 # Local SQLite database & trained artifacts (tự động tạo lại khi chạy app)
 backend/data/cinemind.db
+backend/data/model_choice.json
 backend/data/external/
 backend/artifacts/*.pt
 

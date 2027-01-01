@@ -37,6 +37,7 @@ class Settings:
     RETRAIN_DEBOUNCE_SECONDS: float = float(os.getenv("RETRAIN_DEBOUNCE_SECONDS", "3.0"))
     # Bảo mật: chỉ tin user_id lấy từ token phiên (X-Auth-Token); bật để cho phép demo không đăng nhập
     SESSION_DAYS: int = int(os.getenv("SESSION_DAYS", "7"))
+    ADMIN_SESSION_HOURS: int = int(os.getenv("ADMIN_SESSION_HOURS", "8"))  # quản trị viên phải đăng nhập lại mỗi ngày làm việc
     # Chỉ các địa chỉ web này được gọi API từ trình duyệt (cách nhau bằng dấu phẩy)
     CORS_ORIGINS: list = [o.strip() for o in os.getenv(
         "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]

@@ -150,6 +150,32 @@ Bản gộp lấy main của nhóm (190e5d4) làm nền, thay Model 1 bằng v9.
 
 Chênh lệch là 2 câu trong 800, coi như ngang nhau. Bộ câu này đã dùng để sửa mã nên điểm chỉ để so hai cách với nhau, không thay cho 84,0% ở bảng trên. Số liệu và biểu đồ nằm trong hai thư mục `backend/reports/2027-01-01_*`. XLM-RoBERTa không train lại vì dữ liệu cảm xúc không đổi.
 
+### Hai mô hình cùng chọn phim (người dùng chốt ngày 01/01/2027)
+
+1. Người dùng nhắn chatbot, kể cả khi chỉ kể chuyện: "mới thi xong mệt quá", "mình đang ăn cơm với gia đình".
+2. Model 1 đọc ra thể loại thích, thể loại tránh, tâm trạng và hoàn cảnh (`ml/situation.py`).
+3. Model 1 chuyển cho Model 2. Model 2 ghép với gu đã học (chấm sao, bình luận, phim đã mở, đã ẩn) rồi chấm điểm mọi phim.
+4. Bốc ngẫu nhiên trong 20 phim điểm cao nhất, điểm càng cao càng dễ được bốc, bỏ phim muốn tránh (`personal_ranking.py`).
+5. Chatbot đưa 4 phim, trang chủ đổi theo ngay: 4 phim đó đứng đầu, sau đó là các phim cùng lượt bốc.
+6. Mỗi câu hỏi có phim là một lượt bốc mới. Điều vừa nói thay cho tâm trạng nói trước đó.
+
+| Chiều | Điều được chuyển | Chỗ trong code |
+| --- | --- | --- |
+| Model 1 sang Model 2 | Thể loại thích (+0,85), thể loại tránh (-0,90), bình luận khen hoặc chê (+1,2 hoặc -1,2), tâm trạng hôm nay | `routers/chat.py`, `routers/interactions.py` |
+| Model 2 sang Model 1 | Điểm sở thích từ 1 đến 5 của từng phim | `personal_ranking.py`, `ml/search_engine.py` |
+
+Hệ số Model 1 nhân với điểm của Model 2: 0,30; câu có nói tâm trạng thì 0,12. Câu chỉ kể hoàn cảnh: nửa điểm là độ hợp tâm trạng, nửa là gu.
+"Theo gu của mình" thì xếp hẳn theo Model 2. Hai bên chuyển cho nhau điểm sở thích, không phải trọng số bên trong mạng, mỗi mô hình vẫn được train riêng.
+
+- Câu chỉ hỏi thông tin phim hoặc câu chưa hiểu: trang chủ giữ nguyên.
+- Khách chưa đăng nhập: chỉ dựa vào câu vừa nhắn.
+- "Mình đang buồn, gợi ý phim đi" ra phim ấm áp, chữa lành. Chỉ khi nói rõ "phim buồn" mới ra phim buồn.
+- Chỉ nhận những hoàn cảnh có trong bảng của `ml/situation.py`. "Mình đang sửa xe" không cho biết gì về phim nên chatbot vẫn hỏi lại.
+- Hai phim cuối hàng trên trang chủ là phim khám phá gu mới của Model 2, chatbot không đưa hai phim này.
+- Lượt bốc giữ trong bộ nhớ, khởi động lại backend thì bốc lượt mới.
+
+Chấm lại bộ 800 câu sau thay đổi: 91,2%, bằng trước khi sửa.
+
 ### Vì sao chọn từng phần
 
 | Phần | Đã so sánh (accuracy trung bình) | Chọn | Lý do |

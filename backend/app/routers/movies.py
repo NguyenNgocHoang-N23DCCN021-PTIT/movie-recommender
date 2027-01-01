@@ -1,6 +1,7 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.admin import ai1
 from app.auth import AuthToken, viewer_id
 from app.config import settings
 from app.database import (
@@ -238,8 +239,8 @@ async def generate_ai_movie_review(
 
     # Tài khoản dùng thử có nhiều người dùng chung: câu cũ có thể là chat của người khác
     user_memories = get_user_positive_chat_memories(uid, limit=2) if uid and not get_user_by_id(uid)["is_demo"] else []
-    return await app_state.chatbot.generate_dual_movie_review(
-        movie=movie,
+    return await ai1.review_movie(
+        movie,
         perspective=payload.perspective,
         ml_stats=ml_stats,
         community_reviews=community_reviews,

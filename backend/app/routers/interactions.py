@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
+from app.admin import ai1
 from app.database import (
     get_bandit_stats,
     get_movie_by_id,
@@ -145,7 +146,7 @@ async def submit_review(payload: ReviewRequest, x_auth_token: Optional[str] = Au
     limiter.check(f"review:{payload.user_id}", limit=10, window_s=60)
     payload.content = redact_pii(payload.content)  # bình luận hiển thị công khai
     # Không hỏi Qwen: kém chính xác hơn mô hình đã huấn luyện và chậm hơn hơn 100 lần (docs/model1_upgrade.md)
-    sent = app_state.engine.nlp.analyze_sentiment(payload.content).to_dict()
+    _, sent = ai1.find_sentiment(payload.content)
     effective_rating = payload.rating if payload.rating is not None else sent["implied_rating"]
     upsert_rating(payload.user_id, payload.movie_id, effective_rating)
 

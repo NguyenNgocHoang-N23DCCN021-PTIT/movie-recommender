@@ -1,5 +1,5 @@
-from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Annotated, List, Literal, Optional
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class RegisterRequest(BaseModel):
@@ -114,3 +114,59 @@ class ChatFeedbackRequest(BaseModel):
     target_type: Literal["chat", "ai_review"] = "chat"
     movie_id: int = Field(default=0)
     comment: str = Field(default="", max_length=300)
+
+
+# ---------------------------------------------------------------- trang quản trị
+Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+ImageUrl = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500, pattern=r"^(https://[^\s\"'<>]+)?$")]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
+
+
+class AdminReasonRequest(BaseModel):
+    reason: Reason
+
+
+class AdminDeleteUserRequest(AdminReasonRequest):
+    password: str = Field(..., min_length=1, max_length=64)
+
+
+Ai1Task = Literal["understanding", "plot", "sentiment", "qwen"]
+TrialText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+
+
+class AdminTrialRequest(BaseModel):
+    kind: Literal["chat", "sentiment"]
+    text: TrialText
+
+
+class AdminCompareRequest(BaseModel):
+    task: Ai1Task
+    text: TrialText
+
+
+class AdminServingRequest(BaseModel):
+    task: Ai1Task
+    choice: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
+
+
+class AdminMovieRequest(BaseModel):
+    title_vi: ShortText
+    title_en: ShortText
+    year: int = Field(..., ge=1888, le=2100)
+    runtime: int = Field(..., ge=1, le=900)
+    country: Tag
+    genres: List[Tag] = Field(..., min_length=1, max_length=10)
+    moods: List[Tag] = Field(default_factory=list, max_length=10)
+    director: ShortText
+    cast: List[Tag] = Field(default_factory=list, max_length=30)
+    overview_vi: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=3000)]
+    poster_url: ImageUrl = ""
+    backdrop_url: ImageUrl = ""
+    vote_average: float = Field(default=7.0, ge=0, le=10, allow_inf_nan=False)
+    popularity: float = Field(default=50.0, ge=0, le=100_000, allow_inf_nan=False)
+    metascore: Optional[int] = Field(default=None, ge=0, le=100)
+    rotten_tomatoes: Optional[int] = Field(default=None, ge=0, le=100)
+    awards: str = Field(default="", max_length=300)
+    revenue: int = Field(default=0, ge=0, le=10**13)
+    budget: int = Field(default=0, ge=0, le=10**13)

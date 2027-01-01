@@ -137,7 +137,7 @@ export default function ChatbotWidget({ isOpen, onClose, userId, canSave, onOpen
           movies: res.recommended_movies || [],
         },
       ]);
-      if (res.profile_updated && onProfileSynced) {
+      if ((res.home_updated || res.profile_updated) && onProfileSynced) {
         onProfileSynced(res.synced_signals);
       }
     } catch (err) {

@@ -501,7 +501,9 @@ export default function App() {
           if (signals?.excluded_genres?.length) parts.push(`tránh ${signals.excluded_genres.join(', ')}`);
           if (signals?.moods?.length) parts.push(`tâm trạng ${signals.moods.join(', ')}`);
           showToast(
-            `🔄 Đã cập nhật gu phim của bạn. Trang chủ đã được làm mới!`
+            parts.length
+              ? `🔄 Đã hiểu bạn ${parts.join(', ')}. Trang chủ đã đổi phim theo!`
+              : '🔄 Trang chủ đã đổi phim theo câu bạn vừa hỏi!'
           );
         }}
       />

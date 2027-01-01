@@ -104,8 +104,8 @@ def has_link(text: str) -> bool:
 
 
 def drifts_to_chinese(text: str) -> bool:
-    """Web chỉ trả lời tiếng Việt hoặc tiếng Anh, nên có từ hai chữ Hán liền nhau là mô hình đã lạc ngôn ngữ."""
-    return re.search(r"[\u3400-\u9fff]{2}", text) is not None
+    """Web chỉ trả lời tiếng Việt hoặc tiếng Anh, nên chỉ một chữ Hán, chữ Nhật hay dấu câu kiểu Trung Quốc cũng là mô hình đã lạc ngôn ngữ."""
+    return re.search(r"[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]", text) is not None
 
 
 def chat_problem(reply: str, language: str, catalog: Iterable[Tuple[str, str]], user_name: str = "") -> str:

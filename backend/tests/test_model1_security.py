@@ -353,6 +353,7 @@ def test_reply_drifting_to_chinese_is_dropped():
     from app.ml.grounding import drifts_to_chinese
 
     assert drifts_to_chinese("Xin lỗi, bạn似乎询问的是 về phim") and drifts_to_chinese("明白了")
+    assert drifts_to_chinese("Được呀, kể bạn nghe nhé") and drifts_to_chinese("Được， kể bạn nghe nhé")
     assert not drifts_to_chinese("Chào bạn, mình gợi ý vài phim Nhật Bản nhé!")
 
 

@@ -2,8 +2,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.admin import serving
 from app.config import settings
-from app.routers import auth, chat, chat_history, interactions, movies, recommend
+from app.routers import admin, auth, chat, chat_history, interactions, movies, recommend
 from app.state import app_state
 
 
@@ -11,6 +12,7 @@ from app.state import app_state
 async def lifespan(app: FastAPI):
     print("[CineMind AI] Đang khởi tạo cơ sở dữ liệu & huấn luyện mô hình ML + Vietnamese NLP...")
     app_state.startup()
+    serving.restore()
     print("[CineMind AI] Hệ thống đã sẵn sàng!")
     yield
 
@@ -25,7 +27,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=False,  # xác thực bằng header X-Auth-Token, không dùng cookie
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "X-Auth-Token"],
 )
 
@@ -47,6 +49,7 @@ app.include_router(recommend.router)
 app.include_router(interactions.router)
 app.include_router(chat.router)
 app.include_router(chat_history.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/health")

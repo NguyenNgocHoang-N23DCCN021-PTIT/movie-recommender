@@ -90,10 +90,16 @@ def test_only_the_word_today_is_not_a_greeting():
     assert fixed_reply("hôm nay", []) is None
 
 
-def test_tired_person_gets_a_kind_answer_when_qwen_is_dropped(ask, qwen):
+def test_tired_person_gets_a_kind_answer_and_films(ask, qwen):
+    """Người dùng chốt ngày 2027-01-01: kể đang thấy sao thì hai mô hình chọn phim luôn, không chờ xin phim, không qua Qwen."""
+    res = ask("Chào bạn, hôm nay mình hơi mệt")
+    assert "Mong bạn sớm thấy thoải mái hơn" in res["reply"] and res["recommended_movies"] and not qwen["calls"]
+
+
+def test_kind_answer_when_qwen_is_dropped(ask, qwen):
     qwen["answer"] = "Bạn thử xem Inception nhé."
     try:
-        assert "Mong bạn sớm thấy thoải mái hơn" in ask("Chào bạn, hôm nay mình hơi mệt")["reply"] and qwen["calls"] == 1
+        assert "Mong bạn sớm thấy thoải mái hơn" in ask("bạn có thấy mệt không")["reply"] and qwen["calls"] == 1
     finally:
         qwen["answer"] = ""
 

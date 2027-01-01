@@ -2,18 +2,16 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.admin import ai1
+from app.admin.activity import readers_of
 from app.database import (
     clear_user_constraints,
     dismiss_movie_for_user,
-    get_bandit_stats,
     get_demo_users,
     get_dismissed_movie_ids,
     get_movie_by_id,
     get_user_by_id,
-    get_user_events,
     get_user_ratings,
-    get_user_ratings_with_time,
-    get_user_reviews,
     log_user_event,
     reset_user_profile,
     update_bandit_genre_arm,
@@ -29,6 +27,7 @@ from app.schemas import (
     OnboardingRequest,
 )
 from app.auth import AuthToken, resolve_user_id, viewer_id
+from app.personal_ranking import current_draw, home_row, personal_scores
 from app.state import app_state
 
 router = APIRouter(prefix="/api/recommend", tags=["Recommendations"])
@@ -46,30 +45,9 @@ def get_personalized(user_id: int, top_k: int = Query(default=12, ge=10, le=30),
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
-    user_ratings = get_user_ratings(user_id)
-    user_ratings_t = get_user_ratings_with_time(user_id)
-    user_reviews = get_user_reviews(user_id)
-    user_events = get_user_events(user_id, limit=60)
-    bandit_stats = get_bandit_stats(user_id)
-    dismissed_ids = get_dismissed_movie_ids(user_id)
-
-    rec = app_state.engine.recommend_for_user(
-        user_id=user_id,
-        user_ratings=user_ratings,
-        user_reviews=user_reviews,
-        preferred_genres=user.get("preferred_genres", []),
-        preferred_moods=user.get("preferred_moods", []),
-        excluded_genres=user.get("excluded_genres", []),
-        today_moods=user.get("today_moods", []),
-        dismissed_movie_ids=dismissed_ids,
-        ratings_with_time=user_ratings_t,
-        user_events=user_events,
-        bandit_stats=bandit_stats,
-        enable_exploration=True,
-        top_k=max(10, top_k),
-    )
+    rec = home_row(user, top_k=max(10, top_k))
     rec["user"] = user
-    rec["needs_onboarding"] = user.get("onboarding_status") == "pending" and len(user_ratings) == 0
+    rec["needs_onboarding"] = user.get("onboarding_status") == "pending" and rec["interaction_count"] == 0
     return rec
 
 
@@ -81,13 +59,15 @@ def mood_search(payload: MoodSearchRequest, x_auth_token: Optional[str] = AuthTo
     dismissed_ids = get_dismissed_movie_ids(payload.user_id) if payload.user_id else []
     extra_excluded = user.get("excluded_genres", []) if user else []
 
-    return app_state.engine.mood_semantic_search(
-        query=payload.query,
+    return ai1.search(
+        payload.query,
+        readers_of(user, x_auth_token),
         user_id=payload.user_id,
         user_ratings=user_ratings,
         extra_excluded_genres=extra_excluded,
         dismissed_movie_ids=dismissed_ids,
         top_k=max(10, payload.top_k),
+        personal_scores=personal_scores(user, current_draw(user["id"])) if user else {},
     )
 
 
@@ -150,7 +130,7 @@ def apply_natural_constraint(payload: NaturalConstraintRequest, x_auth_token: Op
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
 
-    parsed = app_state.engine.parse_constraint_rule(payload.rule_text)
+    parsed = ai1.parse_constraint(payload.rule_text, readers_of(user, x_auth_token))
     merged_excluded = sorted(set(user.get("excluded_genres", [])) | set(parsed["excluded_genres"]))
     # "muốn xem phim hài" -> ưu tiên thể loại Hài hước hôm nay (trước đây thể loại muốn xem bị bỏ qua)
     wanted = set(parsed["today_moods"]) | set(parsed["included_genres"])

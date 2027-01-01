@@ -3,7 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.auth import AuthToken, resolve_user_id
-from app.config import ARTIFACTS_DIR
+from app.config import ARTIFACTS_DIR, settings
 from app.database import (
     create_auth_session,
     create_user_account,
@@ -74,9 +74,11 @@ def login(payload: LoginRequest, request: Request):
         if needs_rehash(stored_hash):
             update_password_hash(row["id"], payload.password)
 
+    if row["locked_at"]:  # chỉ báo sau khi mật khẩu đúng, để người lạ không dò được tài khoản nào đang bị khóa
+        raise HTTPException(status_code=423, detail="Tài khoản này đã bị khóa. Hãy liên hệ quản trị viên.")
     limiter.reset(user_key)
     user = get_user_by_id(row["id"])
-    token = create_auth_session(user["id"])
+    token = create_auth_session(user["id"], settings.ADMIN_SESSION_HOURS * 3600) if user["role"] == "admin" else create_auth_session(user["id"])
     needs_onboarding = user.get("onboarding_status") == "pending" and user.get("rating_count", 0) == 0
     return {
         "status": "ok",

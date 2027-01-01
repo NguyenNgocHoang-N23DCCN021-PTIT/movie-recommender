@@ -16,6 +16,7 @@ from __future__ import annotations
 import threading
 import time
 import traceback
+from contextlib import suppress
 from typing import Optional
 
 from app.config import ARTIFACTS_DIR, settings
@@ -153,6 +154,12 @@ class AppState:
         self._ensure_worker()
         self._wake.set()
         return {"scheduled": True, "reason": reason, "debounce_s": settings.RETRAIN_DEBOUNCE_SECONDS}
+
+    def catalog_changed(self) -> None:
+        """Quản trị viên vừa thêm, sửa, ẩn phim: bỏ cache khởi động (nó không biết phim nào đổi) và học lại ở luồng nền."""
+        with suppress(OSError):  # Windows không cho xóa khi luồng nền đang ghi, khi đó lượt học lại sẽ ghi đè
+            self._cache_path().unlink()
+        self.request_retrain("catalog_changed")
 
     def _worker_loop(self):
         while True:

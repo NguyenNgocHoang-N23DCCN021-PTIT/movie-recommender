@@ -1,8 +1,11 @@
+from functools import partial
 from typing import Optional
 
 from fastapi import APIRouter, Request
 
 from app import chat_history
+from app.admin import ai1
+from app.admin.activity import readers_of
 from app.config import ARTIFACTS_DIR, settings
 from app.database import (
     export_dpo_feedback_jsonl,
@@ -20,6 +23,7 @@ from app.ml.continual_learning import get_current_time_context, get_event_spec
 from app.schemas import ChatFeedbackRequest, ChatRequest
 from app.auth import AuthToken, optional_user_id, resolve_user_id
 from app.security import check_llm_model, client_ip, limiter, redact_pii
+from app.personal_ranking import Draw, personal_scores, show_on_home
 from app.state import app_state
 
 router = APIRouter(prefix="/api/chat", tags=["Model 1 · Local LLM Chatbot & NLP"])
@@ -48,8 +52,10 @@ async def chat_with_concierge(payload: ChatRequest, request: Request, x_auth_tok
     # Tài khoản dùng thử có nhiều người dùng chung: câu cũ có thể là chat của người khác
     user_memories = get_user_positive_chat_memories(payload.user_id, limit=3) if user and not user["is_demo"] else []
 
-    res = await app_state.chatbot.reply(
-        message=payload.message,
+    draw = Draw()  # mỗi câu hỏi một lượt bốc phim mới, chỉ lên trang chủ khi câu trả lời có đưa phim
+    _, res = await ai1.answer_chat(
+        payload.message,
+        readers_of(user, x_auth_token),
         user_id=payload.user_id,
         user_name=user_name,
         user_ratings=user_ratings,
@@ -58,6 +64,9 @@ async def chat_with_concierge(payload: ChatRequest, request: Request, x_auth_tok
         dismissed_movie_ids=dismissed_ids,
         extra_excluded_genres=existing_excluded,
         user_memories=user_memories,
+        # Model 1 đọc câu xong thì hỏi Model 2 điểm của từng phim, kèm điều vừa đọc được
+        personal_scores=partial(personal_scores, user, draw) if user else None,
+        today_moods=existing_moods,
     )
 
     # ĐỒNG BỘ TỨC THỜI THEO PHIÊN (Model 1 Chatbot -> Model 2 Web Homepage!):
@@ -81,7 +90,8 @@ async def chat_with_concierge(payload: ChatRequest, request: Request, x_auth_tok
         and (inc_genres or exc_genres or new_moods)
     ):
         merged_excluded = sorted(set(existing_excluded) | set(exc_genres))
-        merged_moods = sorted(set(existing_moods) | set(new_moods)) if new_moods else existing_moods
+        # Điều vừa nói thay cho điều nói trước đó: lúc nãy buồn, giờ muốn phim hành động thì theo câu mới
+        merged_moods = sorted({*new_moods, *inc_genres}) or existing_moods
         update_user_constraints(
             user_id=payload.user_id,
             excluded_genres=merged_excluded,
@@ -127,6 +137,11 @@ async def chat_with_concierge(payload: ChatRequest, request: Request, x_auth_tok
         app_state.record_new_interaction()
         profile_updated = True
 
+    # Câu chỉ hỏi thông tin phim hoặc chưa hiểu thì trang chủ giữ nguyên
+    shown = [movie["id"] for movie in res.get("recommended_movies", [])] if res.pop("ranked", False) else []
+    res["home_updated"] = bool(user and shown)
+    if res["home_updated"]:
+        show_on_home(payload.user_id, draw, shown)
     res["profile_updated"] = profile_updated
     res["synced_signals"] = synced_signals
     if user and not user["is_demo"] and payload.history_id is not None:

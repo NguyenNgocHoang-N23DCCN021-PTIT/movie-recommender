@@ -206,6 +206,20 @@ def init_db(force_reseed: bool = False):
             movies_json TEXT NOT NULL DEFAULT '[]',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        -- Nhật ký quản trị. Không có khóa ngoại tới users: xóa tài khoản thì nhật ký vẫn còn
+        CREATE TABLE IF NOT EXISTS admin_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            admin_id INTEGER NOT NULL,
+            admin_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_id INTEGER,
+            target_name TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            ip TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL DEFAULT 'pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     conn.commit()
@@ -220,6 +234,7 @@ def init_db(force_reseed: bool = False):
         ("budget", "INTEGER DEFAULT 0"),
         ("vote_count", "INTEGER DEFAULT 0"),
         ("trending_score", "REAL DEFAULT 0.0"),
+        ("hidden_at", "TEXT NOT NULL DEFAULT ''"),  # khác rỗng: quản trị viên đã ẩn phim
     ]:
         if col not in movie_cols:
             cur.execute(f"ALTER TABLE movies ADD COLUMN {col} {col_def}")
@@ -239,6 +254,9 @@ def init_db(force_reseed: bool = False):
         ("excluded_until", "TEXT DEFAULT ''"),
         ("today_moods", "TEXT DEFAULT '[]'"),
         ("today_rule_text", "TEXT DEFAULT ''"),
+        ("role", "TEXT NOT NULL DEFAULT 'user'"),
+        ("locked_at", "TEXT NOT NULL DEFAULT ''"),
+        ("lock_reason", "TEXT NOT NULL DEFAULT ''"),
     ]:
         if col not in user_cols:
             cur.execute(f"ALTER TABLE users ADD COLUMN {col} {col_def}")
@@ -348,7 +366,7 @@ def _seed_data(conn: sqlite3.Connection):
     print(f"[Database] Đã seed {len(MOVIES_DATA)} phim, {len(users)} users, {len(ratings)} ratings, {len(reviews)} reviews.")
 
 
-def _row_to_movie(row: sqlite3.Row) -> dict:
+def row_to_movie(row: sqlite3.Row) -> dict:
     keys = set(row.keys())
     return {
         "id": row["id"],
@@ -378,7 +396,8 @@ def _row_to_movie(row: sqlite3.Row) -> dict:
 
 def _row_to_user(row: sqlite3.Row, rating_count: Optional[int] = None) -> dict:
     d = dict(row)
-    d.pop("password_hash", None)
+    for private in ("password_hash", "locked_at", "lock_reason"):
+        d.pop(private, None)
     d["preferred_genres"] = json.loads(d.get("preferred_genres") or "[]")
     d["preferred_moods"] = json.loads(d.get("preferred_moods") or "[]")
     d["today_moods"] = json.loads(d.get("today_moods") or "[]")
@@ -400,23 +419,27 @@ def _row_to_user(row: sqlite3.Row, rating_count: Optional[int] = None) -> dict:
     return d
 
 
+_NOT_HIDDEN = "movie_id NOT IN (SELECT id FROM movies WHERE hidden_at <> '')"
+
+
 def get_all_movies() -> List[dict]:
+    """Phim đang hiện, không gồm phim quản trị viên đã ẩn."""
     conn = get_conn()
-    rows = conn.execute("SELECT * FROM movies ORDER BY popularity DESC").fetchall()
+    rows = conn.execute("SELECT * FROM movies WHERE hidden_at = '' ORDER BY popularity DESC").fetchall()
     conn.close()
-    return [_row_to_movie(r) for r in rows]
+    return [row_to_movie(r) for r in rows]
 
 
 def get_movie_by_id(movie_id: int) -> Optional[dict]:
     conn = get_conn()
-    row = conn.execute("SELECT * FROM movies WHERE id = ?", (movie_id,)).fetchone()
+    row = conn.execute("SELECT * FROM movies WHERE id = ? AND hidden_at = ''", (movie_id,)).fetchone()
     conn.close()
-    return _row_to_movie(row) if row else None
+    return row_to_movie(row) if row else None
 
 
 def get_all_ratings() -> List[Tuple[int, int, float]]:
     conn = get_conn()
-    rows = conn.execute("SELECT user_id, movie_id, rating FROM ratings").fetchall()
+    rows = conn.execute(f"SELECT user_id, movie_id, rating FROM ratings WHERE {_NOT_HIDDEN}").fetchall()
     conn.close()
     return [(r["user_id"], r["movie_id"], float(r["rating"])) for r in rows]
 
@@ -424,7 +447,7 @@ def get_all_ratings() -> List[Tuple[int, int, float]]:
 def get_all_ratings_time() -> Dict[Tuple[int, int], str]:
     """(user_id, movie_id) -> updated_at, dùng để chia train/test theo thời gian trong benchmark."""
     conn = get_conn()
-    rows = conn.execute("SELECT user_id, movie_id, updated_at FROM ratings").fetchall()
+    rows = conn.execute(f"SELECT user_id, movie_id, updated_at FROM ratings WHERE {_NOT_HIDDEN}").fetchall()
     conn.close()
     return {(r["user_id"], r["movie_id"]): str(r["updated_at"] or "") for r in rows}
 
@@ -530,14 +553,14 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
 
 
-def create_auth_session(user_id: int) -> str:
+def create_auth_session(user_id: int, lifetime_s: int = settings.SESSION_DAYS * 86400) -> str:
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     conn = get_conn()
     conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
     conn.execute(
         "INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-        (_token_digest(token), user_id, now + settings.SESSION_DAYS * 86400),
+        (_token_digest(token), user_id, now + lifetime_s),
     )
     conn.commit()
     conn.close()
@@ -870,7 +893,7 @@ def get_all_user_events(limit: int = 25000) -> List[Tuple[int, int, str, float]]
     """Lấy toàn bộ hành vi đa kênh (Web + Chat + Review) để huấn luyện Model 2 (Multi-Behavior LightGCN)."""
     conn = get_conn()
     rows = conn.execute(
-        "SELECT user_id, movie_id, event_type, weight FROM user_events WHERE movie_id > 0 ORDER BY id DESC LIMIT ?",
+        f"SELECT user_id, movie_id, event_type, weight FROM user_events WHERE movie_id > 0 AND {_NOT_HIDDEN} ORDER BY id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     conn.close()

@@ -17,6 +17,11 @@ from app.ml.query_understanding import CHILD_UNSAFE_MOODS, QueryUnderstanding
 from app.ml.vietnamese_nlp import VietnameseNLP
 
 
+PERSONAL_WEIGHT = 0.30  # đủ để đổi thứ tự giữa các phim cùng đúng yêu cầu, không đủ để vượt thể loại, quốc gia đã nói rõ
+PERSONAL_WEIGHT_WITH_MOOD = 0.12  # đã nói tâm trạng thì tâm trạng quyết định: fan hành động xin phim nhẹ nhàng không nhận phim hành động
+NEUTRAL_PERSONAL_SCORE = 3.0
+
+
 class MovieSearchEngine:
     _plot_search: Optional[PlotSearch] = None
 
@@ -70,9 +75,11 @@ class MovieSearchEngine:
         parsed: Optional[QueryUnderstanding] = None,
         personal_scores: Optional[Dict[int, float]] = None,
         only_ids: Optional[Set[int]] = None,
+        by_taste: bool = False,
     ) -> dict:
         """Truy xuất phim cho tìm kiếm tâm trạng và RAG. `parsed` cho phép dùng lại kết quả hiểu câu (đã được Qwen tinh chỉnh),
-        `only_ids` giới hạn trong những phim đúng điều kiện tra được trong kho (diễn viên, năm, thời lượng)."""
+        `only_ids` giới hạn trong những phim đúng điều kiện tra được trong kho (diễn viên, năm, thời lượng),
+        `by_taste` bỏ qua câu chữ và chỉ xếp theo điểm cá nhân, khi người dùng xin phim theo gu của họ."""
         effective_top_k = max(10, top_k)
         if parsed is None:
             parsed = self.nlp.parse_query(query, self.known_titles)
@@ -131,7 +138,10 @@ class MovieSearchEngine:
             genre_overlap = len(m_genres & included_set) / max(1, len(included_set)) if included_set else 0.0
             country_match = 1.0 if (country_set and m.get("country") in country_set) else 0.0
             ref_sim = ref_bonus.get(mid, 0.0)
-            personal = (gcn_scores.get(mid, 3.5) - 3.0) / 2.0
+            personal = (gcn_scores.get(mid, NEUTRAL_PERSONAL_SCORE) - NEUTRAL_PERSONAL_SCORE) / 2.0
+            if by_taste and mid in rated_ids:
+                filtered_out_count += 1
+                continue
 
             score = (
                 0.35 * sem_sim
@@ -139,12 +149,16 @@ class MovieSearchEngine:
                 + 0.24 * genre_overlap
                 + 0.20 * country_match
                 + 0.28 * ref_sim
-                + 0.12 * max(0.0, personal)
+                + (PERSONAL_WEIGHT_WITH_MOOD if mood_set else PERSONAL_WEIGHT) * personal
                 + 0.06 * (popularity_score(m) / 5.0)
             )
 
             if m["title_vi"] in parsed.referenced_titles:
                 score *= 0.65
+            if by_taste:
+                score = (personal + 1.0) / 2.0 if gcn_scores else popularity_score(m) / 5.0
+                if mood_set or included_set:
+                    score = 0.5 * score + 0.5 * max(mood_overlap, genre_overlap)
 
             reasons = []
             matched_moods = sorted(m_moods & mood_set)
@@ -157,8 +171,10 @@ class MovieSearchEngine:
                 reasons.append(f"Điện ảnh {m['country']} theo yêu cầu")
             if ref_sim > 0.35 and parsed.referenced_titles:
                 reasons.append(f"Phong cách tương đồng với {parsed.referenced_titles[0].split('(')[0].strip()}")
+            if personal >= 0.5:
+                reasons.append("Hợp với gu phim của bạn")
             if not reasons:
-                reasons.append("Nội dung gần với câu bạn hỏi" if raw_sim >= 0.05 else "Phim được nhiều người xem trong kho")
+                reasons.append("Nội dung gần với câu bạn hỏi" if raw_sim >= 0.05 and not by_taste else "Phim được nhiều người xem trong kho")
 
             match_pct = int(np.clip(round(58 + score * 48), 58, 99))
             results.append({

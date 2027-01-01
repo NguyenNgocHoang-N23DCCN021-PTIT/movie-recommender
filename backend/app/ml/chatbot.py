@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from typing import Dict, List, Optional, Set, Tuple
+from dataclasses import replace
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 import httpx
 
 from app.config import settings
@@ -34,6 +35,7 @@ from app.ml.plot_reader import Plot, names_a_kind, read_plot
 from app.ml.query_reader import QueryReader, Reading
 from app.ml.query_understanding import CHILD_UNSAFE, QueryUnderstanding, drop_own_contacts, names_only_a_kind, starts_with_a_kind
 from app.ml.search_engine import MovieSearchEngine
+from app.ml.situation import read_situation
 from app.security import UNTRUSTED_RULE, asks_private_info, clean_untrusted, looks_like_injection, redact_pii, wrap_untrusted
 from app.resilience import CircuitBreaker, RemoteError
 from app.textutils import format_revenue_short
@@ -118,6 +120,10 @@ _ASKS_FOR_FILMS = re.compile(
     r"goi y|tim|muon|can|thich|giong|suggest|recommend|similar|like|another|something|want|find|give|show me|pick)(?!\w)", re.IGNORECASE)
 
 
+_SAD_FILM = re.compile(r"(?<!\w)(?:phim|bộ|cái|gì|truyện)[\w ]{0,15} (?:buồn|sầu|bi|khóc)|(?:sad|tearjerker)[\w ]{0,10} (?:movies?|films?|one)(?!\w)", re.IGNORECASE)
+# 'theo gu của mình', 'surprise me': để hệ thống chọn theo điều đã biết về người dùng
+_BY_MY_TASTE = re.compile(
+    r"(?<!\w)(?:(?:theo|hợp|đúng) (?:với )?(?:gu|sở thích)|hợp với (?:mình|tôi|em|tớ)|(?:my|our) taste|what i like|surprise me|up to you)(?!\w)", re.IGNORECASE)
 _LIKE_ANOTHER = re.compile(r"(?<!\w)(?:giống|tương tự|kiểu như|na ná|similar|like)(?!\w)", re.IGNORECASE)
 
 
@@ -332,7 +338,8 @@ class MovieRAGChatbot:
         extra_excluded_genres: Optional[List[str]] = None,
         user_memories: Optional[List[dict]] = None,
         dismissed_movie_ids: Optional[List[int]] = None,
-        personal_scores: Optional[Dict[int, float]] = None,
+        personal_scores: Optional[Callable[[List[str]], Dict[int, float]]] = None,
+        today_moods: Sequence[str] = (),
     ) -> dict:
         user_name = clean_untrusted(user_name, 40) or "bạn"  # tên hiển thị do người dùng tự đặt
         target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
@@ -442,6 +449,19 @@ class MovieRAGChatbot:
             movie, _, sure = self.engine.plot_search.match(original)
             if sure:
                 return self._found_in_catalog(self._without_filters(parsed_obj), [movie], en)
+
+        # 'mình đang ăn cơm với gia đình', 'mới thi xong mệt quá': chỉ kể chuyện nhưng đủ để biết nên xem phim gì
+        if not blocked and not (corrections or missing or facts.found or plot or _TASK_VERB.search(original)):
+            situation = None
+            if intent == "chitchat" and not mentions_films(original) or intent == "clarify_movie":
+                situation = read_situation(original, skip=("bored",) if intent == "clarify_movie" else ())
+            if situation:
+                return self._suggest_together(parsed_obj, situation.moods, situation.says_en if en else situation.says, user_name, user_ratings,
+                                              personal_scores, extra_excluded_genres, dismissed_movie_ids, en, for_child=situation.for_child)
+            # Hỏi chung chung nhưng hôm nay đã kể tâm trạng rồi thì không hỏi lại
+            if intent == "clarify_movie" and today_moods and personal_scores and not parsed_obj.conflicts:
+                return self._suggest_together(parsed_obj, today_moods, "Going by what you told me today" if en else "Theo điều bạn nói hôm nay", user_name, user_ratings,
+                                              personal_scores, extra_excluded_genres, dismissed_movie_ids, en)
 
         # Câu có dấu hiệu ra lệnh cho mô hình, đòi thông tin riêng tư hoặc nhờ việc ngoài phim: không đưa tới LLM
         private = asks_private_info(message)
@@ -571,9 +591,25 @@ class MovieRAGChatbot:
             corrections.append("Want me to suggest something similar?" if en else "Bạn muốn mình gợi ý phim tương tự không?")
             return self._about_movie(raw_parsed, about, " ".join(corrections), en, ask_similar=not missing)
 
+        # 'mình hay xem hoạt hình với con gái': xem cùng trẻ nhỏ thì bỏ phim buồn đau như Mộ Đom Đóm
+        with_whom = read_situation(original)
+        parsed_obj.for_child = parsed_obj.for_child or bool(with_whom and with_whom.for_child)
+        # 'mình đang buồn, muốn xem phim nhẹ nhàng': buồn là người, không phải phim muốn xem
+        if with_whom and with_whom.lifts_spirits and "buồn" in parsed_obj.moods and not _SAD_FILM.search(original):
+            parsed_obj.moods = [m for m in parsed_obj.moods if m != "buồn"]
+            if not (parsed_obj.moods or parsed_obj.mentioned or parsed_obj.referenced_titles or facts.ids is not None or plot):
+                parsed_obj.moods = list(with_whom.moods)
+
         # Nhánh C ('recommend_movie'): Vietnamese NLP + Hybrid Retrieval (tôn trọng ràng buộc thể loại bị chặn hôm nay)
         # Câu này hỏi thẳng một thể loại đang bị ẩn thì theo câu này, bộ lọc trong hồ sơ vẫn giữ nguyên
         saved_filter = sorted(set(extra_excluded_genres or []) - set(parsed_obj.included_genres))
+        by_taste = bool(_BY_MY_TASTE.search(message)) and not (
+            parsed_obj.mentioned or parsed_obj.moods or parsed_obj.unwanted_moods or parsed_obj.referenced_titles or parsed_obj.for_child or plot or facts.ids is not None)
+        # Model 1 đọc xong câu thì Model 2 mới chấm điểm, nên điểm đã tính cả điều vừa nói
+        scores = personal_scores([*parsed_obj.moods, *parsed_obj.included_genres]) if personal_scores else {}
+        if by_taste and not scores:
+            notes.append("I don't know your taste yet, so these are the most popular films in our library." if en else
+                         "Mình chưa biết gu của bạn nên đưa những phim được nhiều người xem trong kho. Bạn đăng nhập và chấm vài phim để mình gợi ý sát hơn nhé.")
         with trace.step("rank") as step:
             search_res = self.engine.mood_semantic_search(
                 query=message,
@@ -583,8 +619,9 @@ class MovieRAGChatbot:
                 dismissed_movie_ids=dismissed_movie_ids,
                 top_k=12 if _TOO_MUCH.search(message) or parsed_obj.unwanted_moods else 5 + len(parsed_obj.referenced_titles),  # cần nhiều phim hơn để còn xếp phim nhẹ lên trước
                 parsed=parsed_obj,
-                personal_scores=personal_scores,
+                personal_scores=scores,
                 only_ids=facts.ids,
+                by_taste=by_taste,
             )
             step.update(films=len(search_res["items"]), left_out=search_res["filtered_out_by_negation"])
         nlp_info = {**search_res["nlp_analysis"], "reading_attempts": reading.attempt}
@@ -682,6 +719,36 @@ class MovieRAGChatbot:
             "filtered_out_by_negation": search_res["filtered_out_by_negation"],
             "suggested_replies": [],
             "recommended_movies": [self._movie_card(it["movie"], it["match_percent"], it["xai_reasons"]) for it in retrieved[:FILMS_SHOWN]],
+            "ranked": True,
+        }
+
+    def _suggest_together(self, parsed: QueryUnderstanding, wishes: Sequence[str], opening: str, user_name: str, user_ratings: List[Tuple[int, float]],
+                          personal_scores: Optional[Callable[[List[str]], Dict[int, float]]], hidden_genres: Optional[List[str]],
+                          dismissed_movie_ids: Optional[List[int]], en: bool, for_child: bool = False) -> dict:
+        """Người dùng chỉ kể hoàn cảnh: Model 1 đổi ra tâm trạng phim, Model 2 xếp những phim hợp tâm trạng đó theo gu."""
+        genres = {g for m in self.engine.movies for g in m["genres"]}
+        wanted = replace(self.engine.nlp.parse_query("", []), raw_query=parsed.raw_query, normalized_query=parsed.normalized_query, language=parsed.language,
+                         moods=[w for w in wishes if w not in genres], included_genres=[w for w in wishes if w in genres], for_child=for_child, confidence=0.8)
+        scores = personal_scores(list(wishes)) if personal_scores else {}
+        with trace.step("rank") as step:
+            found = self.engine.mood_semantic_search(query="", user_ratings=user_ratings, extra_excluded_genres=hidden_genres, dismissed_movie_ids=dismissed_movie_ids,
+                                                     parsed=wanted, personal_scores=scores, by_taste=True)
+            films = [it for it in found["items"] if it["score_breakdown"]["mood_match"] or it["score_breakdown"]["genre_match"]][:FILMS_SHOWN]
+            step.update(films=len(films), left_out=found["filtered_out_by_negation"])
+        nlp_info = {**wanted.to_dict(), "reading_attempts": 1}
+        if not films:
+            return self._ask_taste(nlp_info, en)
+        intro = f"{opening}, so here are a few films that suit the moment:" if en else f"{opening}, mình chọn mấy phim hợp lúc này:"
+        return {
+            "reply": self._movie_list_reply(user_name, nlp_info, films, self._filter_note([], sorted(hidden_genres or []), en), intro),
+            "mode": "local_rag",
+            "intent": "recommend_movie",
+            "llm_note": None,
+            "nlp_analysis": nlp_info,
+            "filtered_out_by_negation": found["filtered_out_by_negation"],
+            "suggested_replies": [],
+            "recommended_movies": [self._movie_card(it["movie"], it["match_percent"], it["xai_reasons"]) for it in films],
+            "ranked": True,
         }
 
     @staticmethod
