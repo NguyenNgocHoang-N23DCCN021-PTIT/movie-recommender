@@ -30,3 +30,10 @@ Thumbs.db
 # Dữ liệu phát sinh khi chạy (phản hồi 👍/👎 của chatbot & cache khởi động nhanh)
 backend/artifacts/dpo_feedback.jsonl
 backend/artifacts/.model2_startup_cache.joblib
+
+# Mô hình cảm xúc Việt + Anh từ Colab (vượt giới hạn 100 MB của GitHub)
+backend/artifacts/sentiment_bilingual*
+backend/artifacts/plot_encoder*
+
+# Mô hình tải từ Colab, quá lớn cho GitHub
+*.zip

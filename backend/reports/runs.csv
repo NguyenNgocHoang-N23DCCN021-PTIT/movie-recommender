@@ -1,0 +1,241 @@
+﻿run_id,date,task,model,test_set,n,metric,value
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,intent_vi,60,acc,0.9167
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,intent_en,21,acc,0.6667
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,rag_retrieval,30,recall@5,0.8667
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,rag_constraints,50,rate,0.74
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,reading,27,rate,0.3333
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,no_wrong_guess,15,rate,0.6
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,no_needless_question,40,rate,0.625
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,right_film_shown,30,rate,0.4333
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,plot_present,30,rate,0.2667
+2026-12-25_chatbot_v1_original,2026-12-25,chatbot,Bản đầu tiên,plot_absent,30,rate,0.6667
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,intent_vi,60,acc,0.9667
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,intent_en,21,acc,0.9524
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,reading,27,rate,0.3704
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,no_wrong_guess,15,rate,0.0
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,no_needless_question,40,rate,1.0
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,right_film_shown,30,rate,0.8333
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,plot_present,30,rate,0.5333
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,plot_absent,30,rate,0.1333
+2026-12-25_chatbot_v2_before_ask_back,2026-12-25,chatbot,Trước khi biết hỏi lại,noise_holdout4,40,rate,0.575
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,intent_vi,60,acc,1.0
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,intent_en,21,acc,1.0
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,reading,27,rate,0.9259
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,no_wrong_guess,15,rate,0.5333
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,no_needless_question,40,rate,0.85
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,right_film_shown,30,rate,0.6667
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,plot_present,30,rate,0.5
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,plot_absent,30,rate,0.4333
+2026-12-25_chatbot_v3_ask_back,2026-12-25,chatbot,Biết hỏi lại,noise_holdout4,40,rate,0.65
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,intent_vi,60,acc,1.0
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,intent_en,21,acc,1.0
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,reading,27,rate,0.963
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,no_needless_question,40,rate,0.825
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,right_film_shown,30,rate,0.7667
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,plot_present,30,rate,0.5
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,plot_absent,30,rate,0.9333
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,noise_holdout4,40,rate,0.85
+2026-12-25_chatbot_v4_catalog_only,2026-12-25,chatbot,Chỉ dùng dữ liệu kho,noise_holdout5,40,rate,0.425
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,intent_vi,60,acc,1.0
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,intent_en,21,acc,1.0
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,reading,27,rate,0.963
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,no_needless_question,40,rate,0.975
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,right_film_shown,30,rate,0.9667
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,plot_present,30,rate,0.9333
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,plot_absent,30,rate,0.9
+2026-12-25_chatbot_v5_catalog_only_bge_m3,2026-12-25,chatbot,Thêm BGE-M3,noise_holdout4,40,rate,0.85
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,intent_vi,60,acc,1.0
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,intent_en,21,acc,1.0
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,reading,27,rate,0.963
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,no_needless_question,40,rate,0.825
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,right_film_shown,30,rate,0.7667
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,plot_present,30,rate,0.5333
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,plot_absent,30,rate,0.9333
+2026-12-25_chatbot_v6_exclusions,2026-12-25,chatbot,Hiểu điều kiện loại trừ,noise_holdout5,40,rate,0.9
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",intent_vi,60,acc,1.0
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",intent_en,21,acc,1.0
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",reading,27,rate,0.963
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",no_needless_question,40,rate,0.975
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",right_film_shown,30,rate,0.9667
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",plot_present,30,rate,0.9667
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",plot_absent,30,rate,0.9
+2026-12-25_chatbot_v7_exclusions_bge_m3,2026-12-25,chatbot,"Loại trừ, thêm BGE-M3",noise_holdout5,40,rate,0.875
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",intent_vi,60,acc,1.0
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",intent_en,21,acc,1.0
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",reading,27,rate,0.963
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",no_needless_question,40,rate,0.975
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",right_film_shown,30,rate,0.9667
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",plot_present,30,rate,0.9667
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",plot_absent,30,rate,0.9
+2026-12-25_chatbot_v8_short_titles_bge_m3,2026-12-25,chatbot,"Tên rút gọn, có BGE-M3",noise_holdout5,40,rate,0.925
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",intent_vi,60,acc,1.0
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",intent_vi,60,macro_f1,1.0
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",intent_en,21,acc,1.0
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",intent_en,21,macro_f1,1.0
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rag_retrieval,30,recall@1,0.7333
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rag_retrieval,30,recall@5,0.8333
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rag_retrieval,30,mrr,0.8018
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rag_constraints,50,rate,0.88
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",reading,27,rate,0.8889
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",no_wrong_guess,15,rate,1.0
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",no_needless_question,40,rate,0.975
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",right_film_shown,30,rate,0.9667
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",plot_present,30,rate,0.9667
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",plot_absent,30,rate,0.9
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_vi,100,accuracy,0.94
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_vi,100,accuracy_std,0.092
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_vi,100,micro_f1,0.94
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_vi,100,macro_f1,0.94
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_en,100,accuracy,0.85
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_en,100,accuracy_std,0.102
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_en,100,micro_f1,0.85
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_intent_en,100,macro_f1,0.852
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_constraints,100,accuracy,0.73
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_constraints,100,accuracy_std,0.135
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_constraints,100,micro_f1,0.956
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_constraints,100,macro_f1,0.962
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_unclear,100,accuracy,0.79
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_unclear,100,accuracy_std,0.083
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_unclear,100,micro_f1,0.79
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_unclear,100,macro_f1,0.782
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_noise,100,accuracy,0.89
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_noise,100,accuracy_std,0.122
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_noise,100,micro_f1,0.89
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_noise,100,macro_f1,0.92
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_info,100,accuracy,0.92
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_info,100,accuracy_std,0.075
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_info,100,micro_f1,0.92
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_info,100,macro_f1,0.943
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_plot,200,accuracy,0.89
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_plot,200,accuracy_std,0.07
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_plot,200,micro_f1,0.888
+2026-12-25_chatbot_v9_ten_rounds_bge_m3,2026-12-25,chatbot,"v9, có BGE-M3",rounds_plot,200,macro_f1,0.887
+2026-12-25_sentiment_xlmr,2026-12-25,sentiment,XLM-RoBERTa Việt + Anh,vi,1038,acc,0.8083
+2026-12-25_sentiment_xlmr,2026-12-25,sentiment,XLM-RoBERTa Việt + Anh,vi,1038,macro_f1,0.734
+2026-12-25_sentiment_xlmr,2026-12-25,sentiment,XLM-RoBERTa Việt + Anh,en,2210,acc,0.7407
+2026-12-25_sentiment_xlmr,2026-12-25,sentiment,XLM-RoBERTa Việt + Anh,en,2210,macro_f1,0.6795
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,intent_vi,60,acc,1.0
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,intent_vi,60,macro_f1,1.0
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,intent_en,21,acc,1.0
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,intent_en,21,macro_f1,1.0
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rag_retrieval,30,recall@1,0.7
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rag_retrieval,30,recall@5,0.8333
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rag_retrieval,30,mrr,0.7729
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rag_constraints,50,rate,0.88
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,reading,27,rate,0.7778
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,no_wrong_guess,15,rate,1.0
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,no_needless_question,40,rate,0.975
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,right_film_shown,30,rate,0.9667
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,plot_present,30,rate,0.9667
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,plot_absent,30,rate,0.9
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_vi,100,accuracy,0.94
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_vi,100,accuracy_std,0.092
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_vi,100,micro_f1,0.94
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_vi,100,macro_f1,0.94
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_en,100,accuracy,0.88
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_en,100,accuracy_std,0.06
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_en,100,micro_f1,0.88
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_intent_en,100,macro_f1,0.883
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_constraints,100,accuracy,0.88
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_constraints,100,accuracy_std,0.075
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_constraints,100,micro_f1,0.962
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_constraints,100,macro_f1,0.966
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_unclear,100,accuracy,0.96
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_unclear,100,accuracy_std,0.049
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_unclear,100,micro_f1,0.96
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_unclear,100,macro_f1,0.959
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_noise,100,accuracy,0.9
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_noise,100,accuracy_std,0.118
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_noise,100,micro_f1,0.9
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_noise,100,macro_f1,0.93
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_info,100,accuracy,0.93
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_info,100,accuracy_std,0.064
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_info,100,micro_f1,0.93
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_info,100,macro_f1,0.937
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_plot,200,accuracy,0.91
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_plot,200,accuracy_std,0.054
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_plot,200,micro_f1,0.907
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_plot,200,macro_f1,0.907
+2027-01-01_chatbot_v9_7_bge_m3,2027-01-01,chatbot,v9.7,rounds_overall,800,accuracy,0.914
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,intent_vi,60,acc,1.0
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,intent_vi,60,macro_f1,1.0
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,intent_en,21,acc,1.0
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,intent_en,21,macro_f1,1.0
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rag_retrieval,30,recall@1,0.7
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rag_retrieval,30,recall@5,0.8333
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rag_retrieval,30,mrr,0.7729
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rag_constraints,50,rate,0.88
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,reading,27,rate,0.7778
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,no_wrong_guess,15,rate,1.0
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,no_needless_question,40,rate,0.975
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,right_film_shown,30,rate,0.9667
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,plot_present,30,rate,0.9667
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,plot_absent,30,rate,0.9
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_vi,100,accuracy,0.94
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_vi,100,accuracy_std,0.092
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_vi,100,micro_f1,0.94
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_vi,100,macro_f1,0.94
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_en,100,accuracy,0.87
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_en,100,accuracy_std,0.064
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_en,100,micro_f1,0.87
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_intent_en,100,macro_f1,0.873
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_constraints,100,accuracy,0.88
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_constraints,100,accuracy_std,0.075
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_constraints,100,micro_f1,0.962
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_constraints,100,macro_f1,0.966
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_unclear,100,accuracy,0.95
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_unclear,100,accuracy_std,0.05
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_unclear,100,micro_f1,0.95
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_unclear,100,macro_f1,0.954
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_noise,100,accuracy,0.91
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_noise,100,accuracy_std,0.094
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_noise,100,micro_f1,0.91
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_noise,100,macro_f1,0.937
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_info,100,accuracy,0.93
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_info,100,accuracy_std,0.064
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_info,100,micro_f1,0.93
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_info,100,macro_f1,0.937
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_plot,200,accuracy,0.91
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_plot,200,accuracy_std,0.054
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_plot,200,micro_f1,0.907
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_plot,200,macro_f1,0.907
+2027-01-01_chatbot_v9_7_team_data_bge_m3,2027-01-01,chatbot,v9.7 thêm dữ liệu nhóm,rounds_overall,800,accuracy,0.912

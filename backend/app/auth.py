@@ -38,4 +38,12 @@ def optional_user_id(claimed_user_id: Optional[int], x_auth_token: Optional[str]
         return None
 
 
+def viewer_id(claimed_user_id: Optional[int], x_auth_token: Optional[str]) -> Optional[int]:
+    """Trang công khai (chi tiết phim, review): không báo lỗi, nhưng chỉ trả dữ liệu riêng cho đúng chủ."""
+    try:
+        return resolve_user_id(claimed_user_id, x_auth_token)
+    except HTTPException:
+        return None
+
+
 AuthToken = Header(default=None, alias="X-Auth-Token")

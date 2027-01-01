@@ -1,0 +1,228 @@
+{
+ "run_id": "2026-12-25_sentiment_xlmr",
+ "date": "2026-12-25",
+ "task": "sentiment",
+ "model": "XLM-RoBERTa Việt + Anh",
+ "base_model": "FacebookAI/xlm-roberta-base",
+ "in_use": true,
+ "labels": [
+  "NEG",
+  "NEU",
+  "POS"
+ ],
+ "data": {
+  "sources": [
+   "ViMovieABSA (CC BY 4.0)",
+   "SST-5 (Socher et al., EMNLP 2013)"
+  ],
+  "n_train": {
+   "vi": 8299,
+   "en": 7678
+  },
+  "n_val": {
+   "vi": 1037,
+   "en": 854
+  },
+  "n_test": {
+   "vi": 1038,
+   "en": 2210
+  }
+ },
+ "config": {
+  "epochs": 4,
+  "batch": 32,
+  "lr": 2e-05,
+  "seed": 7,
+  "max_length": 160,
+  "hardware": "Colab T4"
+ },
+ "best_epoch": 4,
+ "history": [
+  {
+   "epoch": 1,
+   "loss": 0.9424,
+   "val_vi": {
+    "n": 1037,
+    "acc": 0.7811,
+    "macro_f1": 0.6372
+   },
+   "val_en": {
+    "n": 854,
+    "acc": 0.6909,
+    "macro_f1": 0.6102
+   }
+  },
+  {
+   "epoch": 2,
+   "loss": 0.7161,
+   "val_vi": {
+    "n": 1037,
+    "acc": 0.7985,
+    "macro_f1": 0.7042
+   },
+   "val_en": {
+    "n": 854,
+    "acc": 0.719,
+    "macro_f1": 0.6569
+   }
+  },
+  {
+   "epoch": 3,
+   "loss": 0.5974,
+   "val_vi": {
+    "n": 1037,
+    "acc": 0.8062,
+    "macro_f1": 0.7251
+   },
+   "val_en": {
+    "n": 854,
+    "acc": 0.692,
+    "macro_f1": 0.6375
+   }
+  },
+  {
+   "epoch": 4,
+   "loss": 0.5141,
+   "val_vi": {
+    "n": 1037,
+    "acc": 0.8139,
+    "macro_f1": 0.7251
+   },
+   "val_en": {
+    "n": 854,
+    "acc": 0.6967,
+    "macro_f1": 0.6403
+   }
+  }
+ ],
+ "test": {
+  "vi": {
+   "n": 1038,
+   "acc": 0.8083,
+   "macro_f1": 0.734,
+   "per_class": {
+    "NEG": {
+     "precision": 0.8688,
+     "recall": 0.7734,
+     "f1": 0.8183,
+     "support": 428
+    },
+    "NEU": {
+     "precision": 0.4874,
+     "recall": 0.5631,
+     "f1": 0.5225,
+     "support": 103
+    },
+    "POS": {
+     "precision": 0.8364,
+     "recall": 0.8876,
+     "f1": 0.8612,
+     "support": 507
+    }
+   },
+   "confusion_matrix": [
+    [
+     331,
+     37,
+     60
+    ],
+    [
+     17,
+     58,
+     28
+    ],
+    [
+     33,
+     24,
+     450
+    ]
+   ]
+  },
+  "en": {
+   "n": 2210,
+   "acc": 0.7407,
+   "macro_f1": 0.6795,
+   "per_class": {
+    "NEG": {
+     "precision": 0.8344,
+     "recall": 0.7182,
+     "f1": 0.772,
+     "support": 912
+    },
+    "NEU": {
+     "precision": 0.3903,
+     "recall": 0.4344,
+     "f1": 0.4112,
+     "support": 389
+    },
+    "POS": {
+     "precision": 0.8196,
+     "recall": 0.8944,
+     "f1": 0.8553,
+     "support": 909
+    }
+   },
+   "confusion_matrix": [
+    [
+     655,
+     188,
+     69
+    ],
+    [
+     110,
+     169,
+     110
+    ],
+    [
+     20,
+     76,
+     813
+    ]
+   ]
+  }
+ },
+ "comparison": {
+  "title": "Chấm cảm xúc bình luận trên tập test",
+  "groups": [
+   "Việt, độ chính xác",
+   "Anh, độ chính xác",
+   "Việt, macro-F1",
+   "Anh, macro-F1"
+  ],
+  "versions": [
+   {
+    "name": "Bản đầu tiên",
+    "values": [
+     0.5607,
+     0.2878,
+     0.5034,
+     0.2763
+    ]
+   },
+   {
+    "name": "TF-IDF",
+    "values": [
+     0.738,
+     0.6344,
+     0.6554,
+     0.5736
+    ]
+   },
+   {
+    "name": "XLM-RoBERTa (đang dùng)",
+    "values": [
+     0.8083,
+     0.7407,
+     0.734,
+     0.6795
+    ]
+   }
+  ]
+ },
+ "notes": [
+  "Loss từng vòng và điểm val lấy từ file số liệu của lượt Colab.",
+  "Ma trận nhầm lẫn đo lại trên máy người dùng bằng đúng file ONNX đang cài, ra cùng điểm với Colab.",
+  "Lượt này không ghi loss trên tập val nên biểu đồ chỉ có loss train. Notebook mới đã ghi thêm.",
+  "Bản đầu tiên chưa hỗ trợ tiếng Anh."
+ ]
+}

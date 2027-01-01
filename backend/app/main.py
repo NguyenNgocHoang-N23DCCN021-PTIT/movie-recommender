@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import auth, chat, interactions, movies, recommend
+from app.config import settings
+from app.routers import auth, chat, chat_history, interactions, movies, recommend
 from app.state import app_state
 
 
@@ -22,17 +23,30 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=False,  # xác thực bằng header X-Auth-Token, không dùng cookie
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type", "X-Auth-Token"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")  # phản hồi có dữ liệu cá nhân
+        resp.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    return resp
 
 app.include_router(auth.router)
 app.include_router(movies.router)
 app.include_router(recommend.router)
 app.include_router(interactions.router)
 app.include_router(chat.router)
+app.include_router(chat_history.router)
 
 
 @app.get("/api/health")

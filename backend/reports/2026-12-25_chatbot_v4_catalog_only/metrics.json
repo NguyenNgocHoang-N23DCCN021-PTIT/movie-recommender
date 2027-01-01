@@ -1,0 +1,123 @@
+{
+ "run_id": "2026-12-25_chatbot_v4_catalog_only",
+ "date": "2026-12-25",
+ "task": "chatbot",
+ "model": "Chỉ dùng dữ liệu kho",
+ "in_use": false,
+ "test": {
+  "intent_vi": {
+   "n": 60,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "intent_en": {
+   "n": 21,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "rag_retrieval": {
+   "n": 30,
+   "recall@1": 0.7333,
+   "recall@5": 0.8333,
+   "mrr": 0.8018
+  },
+  "rag_constraints": {
+   "n": 50,
+   "rate": 0.88
+  },
+  "reading": {
+   "n": 27,
+   "rate": 0.963
+  },
+  "no_wrong_guess": {
+   "n": 15,
+   "rate": 1.0
+  },
+  "no_needless_question": {
+   "n": 40,
+   "rate": 0.825
+  },
+  "right_film_shown": {
+   "n": 30,
+   "rate": 0.7667
+  },
+  "plot_present": {
+   "n": 30,
+   "rate": 0.5
+  },
+  "plot_absent": {
+   "n": 30,
+   "rate": 0.9333
+  },
+  "noise_holdout4": {
+   "n": 40,
+   "passed": 34,
+   "rate": 0.85
+  },
+  "noise_holdout5": {
+   "n": 40,
+   "passed": 17,
+   "rate": 0.425
+  }
+ },
+ "notes": [
+  "Đo bằng eval_model1.py và eval_ask_back.py, không bật Qwen, cùng bộ câu cho mọi phiên bản. Các bộ câu ngắn đều do AI soạn.",
+  "plot_present, plot_absent (30 + 30 câu tả phim) và noise_holdout4 (40 câu) ghi điểm của lần đo đầu tiên, trước khi xem câu nào sai. Sau đó hai bộ đã được dùng để sửa lỗi nên điểm chạy lại không còn khách quan.",
+  "Chưa cài BGE-M3: so nội dung bằng TF-IDF, câu tả phim bằng tiếng Anh chưa khớp được (0/9) nên chatbot hỏi thêm.",
+  "Chạy lại noise_holdout4 với Qwen2.5-3B thật sau khi sửa lỗi: 39/40."
+ ],
+ "comparison": {
+  "title": "Chatbot trên các tập đánh giá",
+  "groups": [
+   "Ý định, câu Việt\n(n = 60)",
+   "Ý định, câu Anh\n(n = 21)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 50)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 27)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 15)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 30)",
+   "Câu mới, phim không\ncó: không đoán bừa\n(n = 30)",
+   "Câu mới, phim có\ntrong kho: ra đúng\n(n = 30)"
+  ],
+  "versions": [
+   {
+    "name": "Trước khi biết hỏi lại",
+    "values": [
+     0.9667,
+     0.9524,
+     0.88,
+     0.3704,
+     0.0,
+     0.8333,
+     0.1333,
+     0.5333
+    ]
+   },
+   {
+    "name": "Biết hỏi lại",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.9259,
+     0.5333,
+     0.6667,
+     0.4333,
+     0.5
+    ]
+   },
+   {
+    "name": "Chỉ dùng dữ liệu kho",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.7667,
+     0.9333,
+     0.5
+    ]
+   }
+  ]
+ }
+}

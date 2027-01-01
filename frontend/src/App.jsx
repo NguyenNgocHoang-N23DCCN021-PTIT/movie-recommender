@@ -12,6 +12,16 @@ import OnboardingModal from './components/OnboardingModal';
 import AuthModal from './components/AuthModal';
 import ChatbotWidget from './components/ChatbotWidget';
 
+// Nói rõ khi máy chủ đang dùng phương án dự phòng vì một phần hệ thống tạm nghỉ
+function DegradedNote({ degraded }) {
+  if (!degraded) return null;
+  return (
+    <p role="status" className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-sm text-amber-200">
+      {degraded.message}
+    </p>
+  );
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('discover'); // 'discover' | 'charts'
   const [demoUsers, setDemoUsers] = useState([]);
@@ -22,6 +32,7 @@ export default function App() {
   const activeUserRef = useRef(null);
   activeUserRef.current = activeUserId;
 
+  const [sessionDown, setSessionDown] = useState(null);
   const [recData, setRecData] = useState(null);
   const [recCount, setRecCount] = useState(12); // Luôn >= 10 phim
   const [rankings, setRankings] = useState(null);
@@ -53,6 +64,8 @@ export default function App() {
       const { status, message } = e.detail || {};
       if (status === 401) {
         showToast('Phiên đăng nhập đã hết hạn. Hãy tải lại trang hoặc đăng nhập lại.', true);
+      } else if (status === 503) {
+        showToast(message, true); // một phần hệ thống đang nghỉ, máy chủ đã gửi sẵn câu dễ hiểu
       } else {
         showToast(`Lỗi máy chủ: ${message || status}`, true);
       }
@@ -92,33 +105,51 @@ export default function App() {
 
   // Khởi tạo phiên đăng nhập + bảng xếp hạng + danh sách thể loại
   useEffect(() => {
-    api.getGenres().then((g) => setGenres(g.genres || []));
-    api.getRankings(12).then((rk) => setRankings(rk));
-
-    api.getMe().then((me) => {
-      const demos = me.demo_users || [];
-      setDemoUsers(demos);
-      if (me.authenticated && me.user) {
-        // Tài khoản demo (kể cả khi đã có phiên) vẫn hiển thị là "Demo" để nhất quán sau khi tải lại trang
-        setIsAuthenticated(!me.user.is_demo);
-        setCurrentUser(me.user);
-        setActiveUserId(me.user.id);
-        if (me.needs_onboarding) {
-          setShowOnboarding(true);
+    let retry;
+    const loadSession = () => {
+      // Lỗi đã hiện bằng thông báo đỏ; mỗi phần tải riêng để một phần hỏng không chặn phần khác
+      api.getGenres().then((g) => setGenres(g.genres || [])).catch(() => {});
+      api.getRankings(12).then((rk) => setRankings(rk)).catch(() => {});
+      api.getMe().then((me) => {
+        setSessionDown(null);
+        const demos = me.demo_users || [];
+        setDemoUsers(demos);
+        if (me.authenticated && me.user) {
+          // Tài khoản demo (kể cả khi đã có phiên) vẫn hiển thị là "Demo" để nhất quán sau khi tải lại trang
+          setIsAuthenticated(!me.user.is_demo);
+          setCurrentUser(me.user);
+          setActiveUserId(me.user.id);
+          if (me.needs_onboarding) {
+            setShowOnboarding(true);
+          }
+        } else {
+          setIsAuthenticated(false);
+          const firstDemo = demos[0] || { id: 1, display_name: 'Minh Anh', username: 'minh_anh', rating_count: 14 };
+          startDemoSession(firstDemo);
         }
-      } else {
-        setIsAuthenticated(false);
-        const firstDemo = demos[0] || { id: 1, display_name: 'Minh Anh', username: 'minh_anh', rating_count: 14 };
-        startDemoSession(firstDemo);
-      }
-    });
+      }).catch((err) => {
+        // Máy chủ chưa trả được tài khoản: nói rõ, vẫn cho xem bảng xếp hạng, 15 giây sau tự thử lại
+        setSessionDown({ message: `${err.message} Trang sẽ tự thử lại.` });
+        retry = setTimeout(loadSession, 15000);
+      });
+    };
+    loadSession();
+    return () => clearTimeout(retry);
   }, [startDemoSession]);
 
   useEffect(() => {
     if (activeUserId) {
-      loadRecommendations(activeUserId, recCount);
+      loadRecommendations(activeUserId, recCount).catch(() => {});
     }
   }, [activeUserId, recCount, loadRecommendations]);
+
+  // Đang hiện danh sách dự phòng thì cứ 15 giây thử lại, phần gợi ý sống lại là trang tự về bình thường
+  const recDegraded = recData?.degraded;
+  useEffect(() => {
+    if (!recDegraded || !activeUserId) return undefined;
+    const t = setInterval(() => loadRecommendations(activeUserId, recCount).catch(() => {}), 15000);
+    return () => clearInterval(t);
+  }, [recDegraded, activeUserId, recCount, loadRecommendations]);
 
   useEffect(() => {
     api
@@ -154,6 +185,8 @@ export default function App() {
     try {
       const res = await api.moodSearch(query, activeUserId, 12);
       setMoodResult(res);
+    } catch {
+      // lỗi đã hiện bằng thông báo đỏ
     } finally {
       setMoodLoading(false);
     }
@@ -213,7 +246,7 @@ export default function App() {
           <>
 
             {/* Cold-Start Prompt Banner for new / 0-rating user */}
-            {isNewUser && (
+            {isNewUser && !sessionDown && (
               <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-violet-500/15 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                   <div className="font-bold text-amber-300 text-sm">
@@ -255,6 +288,7 @@ export default function App() {
                     Xóa kết quả tìm kiếm
                   </button>
                 </div>
+                <DegradedNote degraded={moodResult.degraded} />
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
                   {moodResult.items.map((item) => (
                     <MovieCard
@@ -301,6 +335,8 @@ export default function App() {
                   ))}
                 </div>
               </div>
+
+              <DegradedNote degraded={sessionDown || recDegraded} />
 
               {/* Today's Dynamic Constraints Control Bar (for returning users & everyone) */}
               <TodayPreferencesBar
@@ -433,23 +469,31 @@ export default function App() {
         />
       )}
 
-      <AuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        demoUsers={demoUsers}
-        activeUserId={activeUserId}
-        onAuthSuccess={handleAuthSuccess}
-      />
+      {/* Chỉ dựng khi mở: lần nào cũng bắt đầu ở mục Đăng nhập, không giữ tên và mật khẩu của người trước */}
+      {showAuthModal && (
+        <AuthModal
+          isOpen
+          onClose={() => setShowAuthModal(false)}
+          demoUsers={demoUsers}
+          activeUserId={activeUserId}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      )}
 
+      {/* key theo tài khoản: đổi người dùng là khung chat mở mới, không giữ hay gửi kèm đoạn chat của người trước */}
       <ChatbotWidget
+        key={activeUserId ?? 'guest'}
         isOpen={chatOpen}
         onClose={() => setChatOpen(false)}
         userId={activeUserId}
+        canSave={isAuthenticated}
         onOpenMovie={(mid) => {
           setDetailMovieId(mid);
           setDetailRecContext(null);
         }}
         onProfileSynced={(signals) => {
+          // Câu trả lời về muộn của tài khoản cũ thì bỏ qua
+          if (activeUserId !== activeUserRef.current) return;
           loadRecommendations(activeUserId, recCount);
           setLearningRefreshKey((k) => k + 1);
           const parts = [];

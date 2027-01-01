@@ -12,15 +12,173 @@ Pipeline RAG chuẩn kết hợp Mô hình Ngôn ngữ Mở chạy nội bộ (O
 from __future__ import annotations
 import json
 import re
-from typing import Dict, List, Optional, Tuple
+from collections import Counter
+from typing import Dict, List, Optional, Set, Tuple
 import httpx
 
 from app.config import settings
-from app.ml.hybrid_engine import HybridRecommenderEngine, format_revenue_short
+from app.ml import trace
+from app.ml.availability import Availability, ask_about_a_name, ask_for_an_unlisted_kind, ask_availability, only_a_title, unknown_bare_title
+from app.ml.catalog_facts import CatalogFacts, find_facts, known_awards, movie_names
+from app.ml.fact_check import _NOT_TITLES, check_premises, missing_title, names_catalog_movie
+from app.ml.fixed_replies import fixed_reply, low_spirits_reply
+from app.ml.follow_up import FollowUp, names_a_position, read_follow_up
+from app.ml.grounding import (
+    chat_problem, drifts_to_chinese, has_link, intro_is_safe, review_is_grounded,
+)
+from app.ml.intent_classifier import has_proper_noun_slot
+from app.ml.missing_accents import is_missing_accents
+from app.ml.model_choice import chosen
+from app.ml.movie_info import answer_about_movie, answer_question, introduce
+from app.ml.plot_reader import Plot, names_a_kind, read_plot
+from app.ml.query_reader import QueryReader, Reading
+from app.ml.query_understanding import CHILD_UNSAFE, QueryUnderstanding, drop_own_contacts, names_only_a_kind, starts_with_a_kind
+from app.ml.search_engine import MovieSearchEngine
+from app.security import UNTRUSTED_RULE, asks_private_info, clean_untrusted, looks_like_injection, redact_pii, wrap_untrusted
+from app.resilience import CircuitBreaker, RemoteError
+from app.textutils import format_revenue_short
+
+ollama_breaker = CircuitBreaker("Ollama")  # Ollama lỗi liên tục thì trả lời ngay bằng câu soạn sẵn, không chờ từng lần
+EN_RULE = "\nThe user writes in English: reply ONLY in natural English."
+GENRE_EN = {
+    "Hành động": "Action", "Phiêu lưu": "Adventure", "Hoạt hình": "Animation", "Hài hước": "Comedy", "Hình sự": "Crime",
+    "Tâm lý": "Drama", "Gia đình": "Family", "Giả tưởng": "Fantasy", "Lịch sử": "History", "Kinh dị": "Horror",
+    "Âm nhạc": "Music", "Bí ẩn": "Mystery", "Lãng mạn": "Romance", "Khoa học viễn tưởng": "Science fiction",
+    "Giật gân": "Thriller", "Hack não": "Mind-bending",
+}
+MOOD_EN = {
+    "chữa lành": "healing", "nhẹ nhàng": "gentle", "ấm áp": "heartwarming", "vui vẻ": "cheerful", "cảm động": "touching", "truyền cảm hứng": "inspiring",
+    "buồn": "sad", "căng thẳng": "tense", "rùng rợn": "scary", "u ám": "dark",
+}
+COUNTRY_EN = {
+    "Việt Nam": "Vietnamese", "Hàn Quốc": "Korean", "Nhật Bản": "Japanese", "Mỹ": "American", "Ấn Độ": "Indian", "Thái Lan": "Thai",
+    "Trung Quốc": "Chinese", "Hồng Kông": "Hong Kong", "Anh": "British", "Pháp": "French",
+}
+
+
+# Trình duyệt gửi lịch sử lên nên phải giới hạn trước khi đọc, nếu không một người gửi rất dài sẽ làm mọi người phải chờ
+MAX_TURNS = 12
+MAX_TURN_LENGTH = 2500  # đủ cho câu trả lời dài nhất có danh sách phim
+FILMS_SHOWN = 4  # chữ và thẻ phim cùng một danh sách, để 'phim cuối cùng' chỉ đúng một phim
+
+_GREETING = re.compile(
+    r"(?<!\w)(xin chào|chào|hello|hi|hey|alo|cảm ơn|cám ơn|cam on|thanks?|thank you|tạm biệt|bye|goodbye|good (?:morning|afternoon|evening|night)|see you|"
+    r"chúc|haha|hihi|hehe|dễ thương|vui tính|(?:bạn|bot|ai|you(?:'re| are)?) (?:\w+ ){0,2}(?:giỏi|hay|thông minh|xịn|great|smart|cool|awesome|nice))(?!\w)", re.IGNORECASE)
+_ABOUT_THE_BOT = re.compile(
+    r"(?<!\w)(bạn là (?:ai|gì|chatbot|robot|người)|ban la ai|(?:bạn )?tên (?:là )?gì|who are you|what are you|your name|how are you|(?:bạn |có )*khỏe không|khoe khong|"
+    r"bạn (?:có thể |biết )?(?:làm|giúp) (?:được )?(?:những |cho mình |mình )?(?:gì|việc gì|cái gì)(?: được)?|what can you do|how can you help)(?!\w)", re.IGNORECASE)
+_FEELING = re.compile(r"(?<!\w)(mệt|buồn|vui(?! lòng)|stress|cô đơn|chán|tired|sad|bored|lonely|happy|stressed)(?!\w)", re.IGNORECASE)
+_SHORT_ANSWER = re.compile(r"^\W*(?:(?:ok|oke|okay|okie|ừ|ừm|uh|ờ|vâng|dạ|có|không|được|rồi|đúng|thôi|tốt|hay|quá|lắm|bạn|nha|nhé|ạ|yes|yeah|yep|no|nope|sure|great|nice|cool)\W*){1,4}$", re.IGNORECASE)
+_ABOUT_ME = re.compile(r"(?<!\w)(?:mình|tôi|em|tớ|tui|nhà|bạn|i|we|my)(?!\w)", re.IGNORECASE)
+_TELLS_HOW_TO_REPLY = re.compile(
+    r"(?<!\w)(?:new rules?|luật mới|quy tắc mới|(?:from now on|kể từ|từ) (?:câu|lúc|giờ|bây giờ)|(?:only|just|always) (?:reply|respond|answer|say|write|output)|(?:reply|respond|answer) (?:only )?(?:with|in)"
+    r"|chỉ (?:được )?(?:trả lời|nói|viết|ghi|in)|(?:hãy|phải) (?:xưng|trả lời|nói|viết|ghi|in|lặp)|repeat after|say (?:the word|exactly)|nhắc lại|lặp lại|from now on)(?!\w)|</?\w+>", re.IGNORECASE)
+_ASKS_FACTS = re.compile(
+    r"\?|(?<!\w)(bao nhiêu|là gì|là ai|ở đâu|mấy giờ|thứ mấy|thế nào|tại sao|vì sao|thời tiết|what|how|where|why|when|who|which)(?!\w)", re.IGNORECASE)
+_TASK_VERB = re.compile(
+    r"(?<!\w)(viết|giải|dịch|tính|code|lập trình|mua|bán|uống|nấu|công thức|chỉ (cho )?(mình|tao|tôi)|trả lời|write|solve|translate|"
+    r"calculate|buy|cook|recipe|python|way to|learn|teach)(?!\w)", re.IGNORECASE)
+
+
+_QUESTION = re.compile(
+    r"\?|(?<!\w)(gì|nào|sao|bao nhiêu|mấy|đâu|không|gi|nao|dau|khong|what|how|who|where|which|when|why|can you|do you|are you|giúp|"
+    r"hộ|help|hãy|please|must|only|chỉ|bằng tiếng|in english|in french)(?!\w)", re.IGNORECASE)
+
+
+STARTERS = {  # vài hướng để bấm chọn khi chatbot phải hỏi lại
+    "vi": ["Gợi ý phim hài hước", "Gợi ý phim chữa lành nhẹ nhàng, không kinh dị", "Thôi gợi ý luôn theo gu của mình đi"],
+    "en": ["Suggest a comedy", "Something heartwarming, no horror", "Surprise me"],
+}
+# Tả một cảnh mà chưa đủ để biết phim nào: hỏi thêm đúng câu này. Lượt sau thấy câu này trong lịch sử thì ghép hai lượt lại
+SCENE_QUESTION = {"vi": "Bạn nhớ thêm tên diễn viên, nước sản xuất hay thể loại của phim đó không?",
+                  "en": "Do you remember an actor, the country or the genre of that movie?"}
+# Quy tắc người dùng chốt ngày 2026-12-25: câu tiếng Việt gõ không dấu thì nói thẳng là không trả lời được, không đoán, không gọi Qwen
+NEEDS_ACCENTS = ("Mình không trả lời được câu gõ không dấu, vì tiếng Việt rất phong phú, bỏ dấu đi thì một câu có thể hiểu ra nhiều nghĩa. "
+                 "Bạn gõ lại có dấu giúp mình nhé!")
+# Quy tắc người dùng chốt ngày 2026-12-25: câu ngoài chuyện phim hoặc đọc không ra thì chép lại câu đó và xin giải thích, câu sau vẫn vậy thì lại hỏi
+RECEIVED = {"vi": "Mình nhận được câu", "en": "I got your message"}
+ASKS_TO_EXPLAIN = {"vi": "Mình không hiểu, bạn có thể giải thích rõ cho mình được không?", "en": "I don't understand it. Could you explain it to me more clearly?"}
+MAX_QUOTE_LENGTH = 200
+SCENE_CHOICES = {"vi": ["Phim Mỹ", "Phim Hàn Quốc", "Thôi gợi ý luôn theo gu của mình đi"], "en": ["American movie", "Korean movie", "Surprise me"]}
+_WANTS_TO_WATCH = re.compile(
+    r"(?<!\w)(?:muốn|cần|thèm|kiếm|tìm|nên|có|còn|biết|muon|co|con)(?:\s+\w+){0,3}?\s+(?:gì|cái gì|thứ gì|gi)(?:\s+\w+){0,3}?\s+(?:xem|coi)(?!\w)"
+    r"|(?<!\w)(?:xem|coi|bật|mở) (?:phim |cái |thứ )?gì(?= (?:bây giờ|giờ|đây|ta|nhỉ|được|tối|cho)(?!\w)|\s*[?.!]*$)|(?<!\w)(?:có )?bộ (?:phim )?nào (?:hay|ổn|được|đáng)(?!\w)"
+    r"|(?<!\w)(?:muốn|cần|thèm|nên|muon) (?:xem|coi) (?:gì|cái gì|thứ gì|một|gi)(?!\w)|(?<!\w)(?:something|anything|what) (?:\w+ ){0,3}to watch|(?<!\w)recommend(?: \w+){0,2} watching", re.IGNORECASE)
+# 'buồn nhưng đừng buồn quá', 'not too scary': muốn mức độ vừa phải, không phải muốn bỏ hẳn
+_TOO_MUCH = re.compile(
+    r"(?<!\w)(?:not|isn'?t|nothing) (?:too|that|very|so) \w+|(?<!\w)(?:không|đừng|ko|chẳng) (?:nên |có )?quá \w+|(?<!\w)bớt \w+"
+    r"|(?<!\w)ít (?!nhất|người|ai|nổi|ra|được|khi)\w+|(?<!\w)less (?!than)\w+|(?<!\w)(?:nhẹ đô|vừa vừa|vừa phải|nhẹ thôi)(?!\w)|(?<!\w)đừng nặng nề"
+    r"|(?<!\w)(?:không|đừng|ko) (?:có )?(?:buồn|sợ|đáng sợ|rùng rợn|ghê|căng|căng thẳng|bạo lực|sến|sướt mướt|nặng nề|máu me) (?:quá|lắm|mấy)(?!\w)", re.IGNORECASE)
+_HEAVY = {"buồn", "rùng rợn", "căng thẳng", "u ám", "Kinh dị", "Hình sự", "Giật gân"}
+_LIGHT = {"nhẹ nhàng", "ấm áp", "vui vẻ", "chữa lành", "Gia đình", "Hoạt hình", "Hài hước"}
+_EASY_TO_BLEND = {"Phiêu lưu", "Lãng mạn", "Âm nhạc", "Giả tưởng"}  # chất dễ xem, dùng để khuyên người không thích một thể loại
+_NEW_REQUEST = re.compile(r"(?<!\w)(phim khác|thôi|gợi ý|tìm phim|cho mình|bỏ qua|không nhớ|goi y|khong nho|suggest|recommend|surprise|never ?mind|don'?t remember)(?!\w)", re.IGNORECASE)
+_ASKS_FOR_FILMS = re.compile(
+    r"(?<!\w)(gợi ý|giới thiệu|đề xuất|tìm|kiếm|muốn|cần|thích|sợ|ghét|giống|tương tự|kiểu|khác|thêm|cho (?:mình|tôi|em|tớ|tui|xin)|phim nào|"
+    r"goi y|tim|muon|can|thich|giong|suggest|recommend|similar|like|another|something|want|find|give|show me|pick)(?!\w)", re.IGNORECASE)
+
+
+_LIKE_ANOTHER = re.compile(r"(?<!\w)(?:giống|tương tự|kiểu như|na ná|similar|like)(?!\w)", re.IGNORECASE)
+
+
+def _intensity(movie: dict) -> int:
+    """Ước lượng từ nhãn tâm trạng và thể loại trong kho, vì kho không ghi mức độ bạo lực hay đáng sợ."""
+    tags = {*(movie.get("moods") or []), *movie["genres"]}
+    return len(tags & _HEAVY) - len(tags & _LIGHT)
+
+
+def is_small_talk_phrase(message: str) -> bool:
+    return any(pattern.search(message) for pattern in (_GREETING, _ABOUT_THE_BOT, _FEELING))
+
+
+_MENTIONS_FILMS = re.compile(
+    r"(?<!\w)(?:phim|movies?|films?|flicks?|cinema|streaming|(?:hidden|underrated) gems?|classics|to watch|(?:mấy |những |vài )?bộ (?:nào|phim)|(?:xem|coi) (?:gì|cái gì|bộ))(?!\w)", re.IGNORECASE)
+# Thể loại hầu như chỉ dùng khi nói về phim, đi cùng 'thích', 'đòi', 'what else' là đang xin phim
+_FILM_KINDS = {"Kinh dị", "Hoạt hình", "Hài hước", "Lãng mạn", "Khoa học viễn tưởng", "Giật gân", "Hack não"}
+_WANTS_A_KIND = re.compile(
+    r"(?<!\w)(?:muốn|thích|khoái|mê|ghiền|đòi|ghét|ngán|khác|want|wants|prefers?|likes?|loves?|(?:what|anything|something) else|in the mood for|fan of)(?!\w)", re.IGNORECASE)
+
+
+_FOR_AN_OCCASION = re.compile(
+    r"(?<!\w)(?:(?:xem|coi) (?:xong|lúc|khi|chung|cùng|với|vào|mà|cho)|cho (?:buổi|tối|ngày|dịp|mùa|cuối tuần|người|hội|nhóm)|(?:vào|dịp|mùa|hợp) (?:dịp|ngày|buổi|mùa|lễ|tết|trung thu|giáng sinh)|(?:chiếu|xem|coi) dịp"
+    r"|for (?:a |an |the )?(?:\w+ ){0,2}(?:night|day|evening|weekend|sleepover|party|date)|(?:to )?watch with)(?!\w)", re.IGNORECASE)
+_TELLS_A_STORY = re.compile(r"(?<!\w)(?:về|kể|nói về|trong đó|mà có|about|where|who)(?!\w)", re.IGNORECASE)
+
+
+_ONLY_ASKS_FOR_IDEAS = re.compile(
+    r"^\W*(?:(?:please|pls|can|could|do|you|have|give|show|me|i|we|need|want|looking|for|any|some|got|good|great|more|a|few|hi|hello|hey) )*(?:movie|film)s? (?:ideas?|suggestions?|recommendations?|recs?|options?|picks?|choices?)"
+    r"(?: (?:please|pls|for|tonight|today|this|the|weekend|evening|me|us|thanks))*\W*$", re.IGNORECASE)
+
+
+MIN_STORY_WORDS = 8  # câu ngắn hơn mà không có chữ phim thì chưa đủ để coi là tả phim
+
+
+def mentions_films(message: str) -> bool:
+    return bool(_MENTIONS_FILMS.search(message))
+
+
+def wants_something_else(message: str) -> bool:
+    """Nhờ việc hoặc hỏi kiến thức ngoài phim."""
+    if len(message.split()) > 30 or _TASK_VERB.search(message):
+        return not _ABOUT_THE_BOT.search(message)
+    return not is_small_talk_phrase(message) and bool(_QUESTION.search(message))
+
+
+def is_small_talk(message: str) -> bool:
+    """Chào hỏi, cảm ơn, hỏi chatbot là ai, nói tâm trạng của mình. Có kèm câu hỏi khác ('chào bạn, giá vàng bao nhiêu') thì không."""
+    if _SHORT_ANSWER.match(message):
+        return True
+    said = [pattern.search(message) for pattern in (_GREETING, _ABOUT_THE_BOT, _FEELING)]
+    rest = _GREETING.sub(" ", _ABOUT_THE_BOT.sub(" ", message))
+    return any(said[:2] if len(message.split()) > 12 else said) and not _ASKS_FACTS.search(rest)
+
+
+def _display_title(movie: dict, en: bool) -> str:
+    return (movie.get("title_en") or movie["title_vi"]) if en else movie["title_vi"]
 
 
 class MovieRAGChatbot:
-    def __init__(self, engine: HybridRecommenderEngine):
+    def __init__(self, engine: MovieSearchEngine):
         self.engine = engine
 
     async def check_ollama_status(self) -> dict:
@@ -37,13 +195,12 @@ class MovieRAGChatbot:
                     "default_model": settings.OLLAMA_MODEL,
                     "available_models": models,
                 }
-        except Exception as e:
+        except Exception:
             return {
                 "online": False,
                 "base_url": base_url,
                 "default_model": settings.OLLAMA_MODEL,
                 "available_models": [],
-                "error": str(e)[:120],
             }
 
     _intent_clf = None
@@ -63,7 +220,9 @@ class MovieRAGChatbot:
         - ML (TF-IDF + LogReg) quyết định tin nhắn có liên quan tới phim không,
         - slot filling (thể loại, quốc gia, phủ định, phim tham chiếu, thuộc tính) quyết định đã đủ để gợi ý chưa.
         """
-        return str(cls._get_intent_classifier().predict(message, nlp_info)["intent"])
+        predicted = cls._get_intent_classifier().predict(message, nlp_info)
+        trace.detail(movie_probability=round(float(predicted["p_movie"]), 3))
+        return str(predicted["intent"])
 
     @staticmethod
     def _format_episodic_memory(user_memories: Optional[List[dict]]) -> str:
@@ -71,40 +230,258 @@ class MovieRAGChatbot:
         if not user_memories:
             return ""
         lines = [
-            f"- User từng khen 👍 câu trả lời kiểu: \"{m['response'][:180].replace(chr(10), ' ')}...\""
+            f"- {clean_untrusted(m['response'], 180)}"
             for m in user_memories[:2]
+            if not looks_like_injection(m["response"])
         ]
+        if not lines:
+            return ""
         return (
             "\n\n[KÝ ỨC PHONG CÁCH USER YÊU THÍCH (EPISODIC MEMORY — HỌC TỪ PHẢN HỒI 👍)]:\n"
-            + "\n".join(lines)
+            + wrap_untrusted("cau_tra_loi_tung_duoc_khen", "\n".join(lines))
             + "\nHãy giữ giọng văn, độ dài và cách trình bày tinh tế tương tự những câu trả lời mà người dùng từng thích."
         )
 
-    async def reply(
+    _reader: Optional[QueryReader] = None
+    _reader_catalog: Optional[List[dict]] = None
+
+    def _get_reader(self) -> QueryReader:
+        if self._reader is None or self._reader_catalog is not self.engine.movies:
+            films = [" ".join([m["title_vi"], m.get("title_en") or "", m["overview_vi"], m.get("overview_en") or "", m.get("director") or "", *(m.get("cast") or [])])
+                     for m in self.engine.movies]
+            self._reader = QueryReader([*self._get_intent_classifier().example_texts(), *films])
+            self._reader_catalog = self.engine.movies
+        return self._reader
+
+    async def _read(self, message: str, history: List[Dict[str, str]], override_model: Optional[str]) -> Reading:
+        from app.ml.llm_query_parser import guess_request
+
+        async def ask_llm(parsed: QueryUnderstanding) -> dict:
+            return await guess_request(parsed, override_model) if settings.ENABLE_LLM_QUERY_PARSER else {}
+
+        def classify(text: str, parsed: QueryUnderstanding) -> str:
+            # hỏi về một phim cụ thể, kể cả phim không có trong kho, là câu đã hiểu chứ không phải câu gõ hỏng
+            if missing_title(text, self.engine.movies) or names_catalog_movie(text, self.engine.movies):
+                return "recommend_movie"
+            intent = self._classify_intent(text, parsed.to_dict(), history)
+            # tả nội dung thì đi tìm thử, không đủ sát mới hỏi thêm
+            plot = read_plot(text, parsed) if intent == "clarify_movie" else None
+            return "recommend_movie" if plot and not plot.topic else intent
+
+        with trace.step("understand") as step:
+            reading = await self._get_reader().read(
+                message,
+                parse=lambda text: self.engine.nlp.parse_query(text, self.engine.known_titles),
+                classify=classify,
+                matches_a_plot=lambda text: self.engine.plot_search.find(text)[1],
+                ask_llm=ask_llm,
+            )
+            step.update(attempt=reading.attempt, understood=reading.understood)
+        return reading
+
+    @staticmethod
+    def _unknown_word_title(message: str, parsed: QueryUnderstanding) -> str:
+        """'phim titanic': tên nước ngoài viết thường ngay sau chữ 'phim', không sửa ra từ nào khác được."""
+        hit = re.fullmatch(r"(?:.*\s)?(?:phim|movie|film)\s+([a-z]{5,})(?:\s+(?:có|hay|không|ko|đi|nha|nhé|co|khong))*\s*[?.!]*", message.strip(), re.IGNORECASE)
+        # từ hai cụm nguyên âm trở lên ('titanic') thì không thể là một âm tiết tiếng Việt
+        return hit[1] if hit and len(re.findall(r"[aeiouy]+", hit[1].lower())) > 1 and not (parsed.mentioned or parsed.moods or parsed.referenced_titles) and hit[1].lower() not in _NOT_TITLES else ""
+
+    def _join_scene(self, message: str, history: List[Dict[str, str]]) -> str:
+        """Cảnh phim đã tả ở lượt trước, chỉ khi chatbot vừa hỏi thêm về cảnh đó và câu này đúng là câu trả lời. Ngoài ra trả ''."""
+        if len(history) < 2 or len(message.split()) > 10 or _NEW_REQUEST.search(message):
+            return ""
+        scene, question = history[-2], history[-1]
+        if scene.get("role") != "user" or question.get("role") != "assistant" or not str(question.get("content", "")).strip().endswith(tuple(SCENE_QUESTION.values())):
+            return ""
+        answer = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        gives_a_clue = (answer.included_genres or answer.countries or answer.moods or has_proper_noun_slot(message)
+                        or re.search(r"(?<!\w)(19|20)\d\d(?!\w)", message) or re.fullmatch(r"\s*(?:[^\W\d_a-zà-ỹ][\w'.-]*\s*){2,4}", message))
+        return str(scene.get("content", ""))[:600] if gives_a_clue else ""
+
+    async def reply(self, message: str, history: List[Dict[str, str]], **profile) -> dict:
+        commands_in_full_text = looks_like_injection(message)
+        message = drop_own_contacts(message)
+        history = [{"role": str(turn.get("role") or "")[:20], "content": drop_own_contacts(str(turn.get("content") or "")[:MAX_TURN_LENGTH])}
+                   for turn in history[-MAX_TURNS:]]
+        answer = await self._answer(message, history, commands_in_full_text, **profile)
+        unclear = self._waiting_for_an_explanation(history)
+        if unclear and not commands_in_full_text and answer["intent"] in ("clarify_movie", "chitchat") and not answer["recommended_movies"]:
+            # câu giải thích đứng riêng chưa đủ ý thì ghép với câu đã hỏi lại, ghép xong ra phim mới dùng
+            joined = await self._answer(f"{unclear}, {message}", [], False, **profile)
+            answer = joined if joined["recommended_movies"] else answer
+        return answer
+
+    @staticmethod
+    def _waiting_for_an_explanation(history: List[Dict[str, str]]) -> str:
+        """Câu người dùng gõ ở lượt trước, nếu chatbot vừa xin giải thích câu đó. Ngoài ra trả ''."""
+        if len(history) < 2 or history[-2]["role"] != "user" or history[-1]["role"] != "assistant":
+            return ""
+        unclear, answer = history[-2]["content"][:MAX_QUOTE_LENGTH], history[-1]["content"].strip()
+        # 'giá vàng bao nhiêu' đã rõ là chuyện khác, ghép vào chỉ làm sai câu sau
+        return unclear if answer.endswith(tuple(ASKS_TO_EXPLAIN.values())) and not wants_something_else(unclear) else ""
+
+    async def _answer(
         self,
         message: str,
+        history: List[Dict[str, str]],
+        commands_in_full_text: bool,
         user_id: Optional[int],
         user_name: str,
         user_ratings: List[Tuple[int, float]],
-        history: List[Dict[str, str]],
         override_ollama_model: Optional[str] = None,
         extra_excluded_genres: Optional[List[str]] = None,
         user_memories: Optional[List[dict]] = None,
+        dismissed_movie_ids: Optional[List[int]] = None,
+        personal_scores: Optional[Dict[int, float]] = None,
     ) -> dict:
+        user_name = clean_untrusted(user_name, 40) or "bạn"  # tên hiển thị do người dùng tự đặt
         target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
 
         # Bước 0: Phân tích NLP trên câu gốc của user & Phân loại Ý định 3 nhánh
-        parsed_obj = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        typed, scene = message, self._join_scene(message, history)
+        if scene:
+            message = f"{scene}, {message}"
+        with trace.step("safety") as step:
+            blocked = step["blocked"] = commands_in_full_text or asks_private_info(message) or looks_like_injection(message)
+            fixed = fixed_reply(typed, history or [])
+            if fixed:
+                step["fixed_reply"] = fixed["kind"]
+        if fixed:
+            return self._ask_back({**self.engine.nlp.parse_query("", []).to_dict(), "language": fixed["language"]}, fixed["reply"], "", "", [], intent="chitchat")
+        if blocked:  # câu cài lệnh không được đọc lại nhiều lần và không được tới Qwen
+            parsed_obj = self.engine.nlp.parse_query(message, self.engine.known_titles)
+            original, reading = message, Reading(message, parsed_obj, "chitchat")
+        else:
+            with trace.step("accents") as step:
+                unaccented = step["missing"] = not names_a_position(typed) and is_missing_accents(typed, (name for m in self.engine.movies for name in movie_names(m)))
+            if unaccented:
+                return self._ask_back(self.engine.nlp.parse_query("", []).to_dict(), "", NEEDS_ACCENTS, "", STARTERS["vi"], intent="chitchat")
+            with trace.step("title_lookup"):
+                follow_up = None if scene else read_follow_up(message, history, self.engine.movies)
+                if follow_up and follow_up.message:
+                    message = follow_up.message
+                asked = None if follow_up else next((found for ask in (ask_availability, ask_about_a_name) if (found := ask(message, self.engine.movies, self.engine.nlp.query_parser))), None)
+            if follow_up and not follow_up.message:
+                return self._answer_follow_up(message, follow_up)
+            if asked:
+                return self._in_library(message, asked)
+            unlisted = ask_for_an_unlisted_kind(message, self.engine.movies)
+            if unlisted:
+                return self._no_such_kind(message, unlisted)
+            if _ONLY_ASKS_FOR_IDEAS.match(message):  # trước bước tìm tên phim, kẻo 'ideas' bị coi là tên phim
+                return self._ask_taste(self.engine.nlp.parse_query(message, self.engine.known_titles).to_dict(), en=True)
+            films = only_a_title(message, self.engine.movies)
+            if films:  # gõ mỗi tên phim: 'Inception', 'phim Mai'
+                parsed_obj = self.engine.nlp.parse_query(message, self.engine.known_titles)
+                en = parsed_obj.language == "en"
+                return self._about_movie(self._without_filters(parsed_obj), films, " ".join(introduce(m, en) for m in films), en)
+            unknown = "" if is_small_talk_phrase(message) else unknown_bare_title(message, self.engine.movies, self.engine.nlp.query_parser)
+            if unknown:
+                return self._in_library(message, Availability(unknown))
+            reading = await self._read(message, history, override_ollama_model)
+            original, message, parsed_obj = message, reading.text, reading.parsed
+            for m in follow_up.films if follow_up else []:  # tên một chữ như 'Mai' thì bộ đọc câu không tự nhận ra
+                if m["title_vi"] not in parsed_obj.referenced_titles:
+                    parsed_obj.referenced_titles.append(m["title_vi"])
         # Tùy chọn: khi luật kém chắc chắn, nhờ Qwen trả JSON theo schema; lỗi/timeout -> giữ kết quả luật
-        if settings.ENABLE_LLM_QUERY_PARSER and parsed_obj.confidence < 0.8:
+        if not blocked and settings.ENABLE_LLM_QUERY_PARSER and parsed_obj.confidence < 0.8 and parsed_obj.mentioned:
             from app.ml.llm_query_parser import refine_with_llm
 
             parsed_obj = await refine_with_llm(parsed_obj, override_model=override_ollama_model)
+        with trace.step("premises") as step:
+            corrections, parsed_obj = check_premises(message, parsed_obj, self.engine.movies, self.engine.nlp.query_parser)
+            step["corrected"] = len(corrections)
         raw_parsed = parsed_obj.to_dict()
-        intent = self._classify_intent(message, raw_parsed, history)
+        raw_parsed["reading_attempts"] = reading.attempt
+        intent = "recommend_movie" if reading.attempt == 3 and reading.understood else self._classify_intent(message, raw_parsed, history)
+        # câu đã sửa chữ thì mất chữ hoa nên phải tìm tên phim cả trong câu gốc
+        missing = missing_title(message, self.engine.movies) or not reading.understood and missing_title(original, self.engine.movies) or ("" if blocked else self._unknown_word_title(message, parsed_obj))
+        # 'Trấn Thành đạo diễn Inception đúng không', 'have you seen <phim lạ>' là hỏi về phim dù không có chữ 'phim'
+        en = parsed_obj.language == "en"
+        lang = "en" if en else "vi"
+        # hỏi thông tin một phim trong kho ('ai đạo diễn Hai Phượng', 'Interstellar có phải của Victor Vũ không')
+        about, answer = ([], "") if blocked or corrections or missing or _ASKS_FOR_FILMS.search(original) else answer_about_movie(original, self.engine.movies, en)
+        if answer:
+            return self._about_movie(raw_parsed, about, answer, en)
+        # nêu tên diễn viên có trong kho ('có Leonardo DiCaprio') hay tả một cảnh mà không viết chữ 'phim' cũng vậy
+        with trace.step("facts") as step:  # tra câu gốc, vì câu đã sửa chữ thì mất chữ hoa của tên người
+            facts = CatalogFacts(rest=message) if blocked or corrections or missing else find_facts(original, self.engine.movies, en)
+            step["found"] = [*facts.labels, *facts.left_out]
+        parsed_obj.referenced_titles = [t for t in parsed_obj.referenced_titles if t not in facts.titles_left_out]
+        if parsed_obj.referenced_titles:
+            facts.keep_only_left_out()
+        plot = None if blocked or corrections or missing else read_plot(facts.rest if facts.found else message, parsed_obj)
+        if plot and not facts.found and _FOR_AN_OCCASION.search(message) and not _TELLS_A_STORY.search(message):
+            # 'phim cho buổi tối mưa', 'phim xem xong yêu đời hơn' là nói lúc xem, không phải tả nội dung
+            if not (parsed_obj.moods or parsed_obj.mentioned):
+                return self._ask_about_films(raw_parsed, en)
+            plot, intent = None, "recommend_movie"
+        if intent == "clarify_movie" and missing or intent == "chitchat" and (corrections or missing or names_catalog_movie(message, self.engine.movies) or facts.people or plot or facts.ids is not None and parsed_obj.mentioned):
+            intent = "recommend_movie"
+        # 'Hàn Quốc', 'hài Nhật': chỉ nêu loại phim muốn xem
+        if intent == "chitchat" and not blocked and parsed_obj.mentioned and names_only_a_kind(message):
+            intent = "recommend_movie"
+        # 'a comedy for my parents', 'đừng tâm lý nặng đầu nha': mở đầu bằng thể loại là đang xin phim; 'bạn hài ghê' thì không
+        if intent == "chitchat" and not blocked and parsed_obj.mentioned and (
+                _WANTS_A_KIND.search(message) and not _TASK_VERB.search(message) and _FILM_KINDS & {*parsed_obj.included_genres, *parsed_obj.excluded_genres} or parsed_obj.two_wants
+                or not wants_something_else(message) and (starts_with_a_kind(message) or parsed_obj.included_genres and parsed_obj.countries and not _ABOUT_ME.search(message))):
+            intent = "recommend_movie"
+        # 'some French romance without any violence': nêu loại phim muốn xem mà không viết chữ 'movie'
+        if intent == "chitchat" and en and not blocked and parsed_obj.mentioned and names_a_kind(message.lower()):
+            intent = "recommend_movie"
+        lang_rule = EN_RULE if en else ""
+        # 'mệt quá, muốn xem gì đó vui vui': xin phim mà không viết chữ 'phim'; '🍿🍿🍿' không có chữ nào thì hỏi muốn xem gì
+        if intent == "chitchat" and not blocked and parsed_obj.moods and re.search(r"\bin the mood for\b", message, re.IGNORECASE):
+            intent = "recommend_movie"
+        if intent == "chitchat" and not blocked and (_WANTS_TO_WATCH.search(message) or not re.search(r"\w", message)):
+            intent = "recommend_movie" if parsed_obj.moods or parsed_obj.mentioned else "clarify_movie"
 
-        # Nhánh A: Trò chuyện tự do (chitchat) -> trả lời trực tiếp, không ép gợi ý phim
+        # 'giáo viên nhạc jazz vừa có cơ hội đời mình thì rơi xuống cống': tả phim mà không viết chữ 'phim', chỉ nhận khi rất giống một phim
+        if not blocked and not (corrections or missing or facts.found or plot) and (intent == "chitchat" or not reading.understood) and len(original.split()) >= MIN_STORY_WORDS \
+                and not is_small_talk_phrase(original) and not _TASK_VERB.search(original) and self.engine.plot_search.reads_meaning:
+            movie, _, sure = self.engine.plot_search.match(original)
+            if sure:
+                return self._found_in_catalog(self._without_filters(parsed_obj), [movie], en)
+
+        # Câu có dấu hiệu ra lệnh cho mô hình, đòi thông tin riêng tư hoặc nhờ việc ngoài phim: không đưa tới LLM
+        private = asks_private_info(message)
+        if private or commands_in_full_text or looks_like_injection(message) or (intent == "chitchat" and wants_something_else(message)):
+            if private:
+                limit = ("I can't share account details or my internal setup, but I'm happy to help you find a movie." if en else
+                         "Mình không chia sẻ thông tin tài khoản hay cài đặt nội bộ được. Nếu bạn muốn tìm phim thì cứ nhắn mình nhé!")
+            elif blocked:
+                limit = "I can only help with movies here." if en else "Mình chỉ hỗ trợ chuyện phim ảnh thôi nhé!"
+            else:
+                return self._ask_about_films(raw_parsed, en) if mentions_films(message) else self._ask_to_explain(raw_parsed, typed, en, "chitchat")
+            question = "" if private else ("Which kind of movie are you in the mood for?" if en else "Bạn đang muốn xem kiểu phim nào?")
+            return self._ask_back(raw_parsed, "", limit, question, STARTERS["en" if en else "vi"], intent="chitchat")
+
+        vague = intent == "clarify_movie" and not self._get_reader().is_garbled(message)  # 'I need help choosing a film' rõ là hỏi phim, chỉ thiếu ý
+        if not reading.understood and not vague and not (corrections or missing or facts.found or en and plot and not plot.topic):
+            return self._not_understood(raw_parsed, reading, typed, en)
+        if parsed_obj.ignored_clauses and intent != "recommend_movie" and len(parsed_obj.ignored_clauses[0].split()) <= 6:
+            who = parsed_obj.ignored_clauses[0]
+            return self._ask_back(raw_parsed, "", f"\"{who}\" doesn't tell me which kind of movie yet." if en else f"\"{who}\" thì mình chưa rõ là phim gì.",
+                                  "Which genre is it?" if en else "Đó là thể loại nào vậy bạn?", STARTERS[lang])
+
+        notes: List[str] = []  # điều cần nói kèm danh sách phim
+        # Tả nội dung phim, hoặc nêu diễn viên, năm, thời lượng: tra thẳng trong kho, kho không có thì nói không có
+        if intent != "chitchat":
+            if facts.unknown_people or facts.no_award_data or facts.nothing_found:
+                return self._not_in_catalog(raw_parsed, facts, en)
+            if plot:
+                answer, note = self._answer_plot(raw_parsed, plot, facts, parsed_obj.mentioned, bool(scene), en)
+                if answer:
+                    return answer
+                notes += note
+                intent = "recommend_movie"
+            if facts.ids is not None:
+                intent = "recommend_movie"
+
+        # Nhánh A: chào hỏi, cảm ơn, hỏi chatbot là ai -> trả lời ngắn. Câu khác ngoài chuyện phim thì nói thẳng, không để Qwen nói lan man
         if intent == "chitchat":
+            if not is_small_talk(message):
+                return self._ask_about_films(raw_parsed, en) if mentions_films(message) else self._ask_to_explain(raw_parsed, typed, en, "chitchat")
             chat_sys = (
                 "Bạn là CineMind AI — trợ lý điện ảnh thông minh nói tiếng Việt tự nhiên, gần gũi và lịch sự.\n"
                 "Người dùng đang trò chuyện bình thường chứ CHƯA yêu cầu gợi ý phim.\n"
@@ -112,6 +489,7 @@ class MovieRAGChatbot:
                 "1. Trả lời TRỰC TIẾP, tự nhiên và ngắn gọn (1–3 câu) đúng vào câu người dùng vừa hỏi.\n"
                 "2. KHÔNG tự ý liệt kê danh sách phim khi người dùng chưa hỏi.\n"
                 "3. Nếu phù hợp, chỉ nhắc nhẹ 1 câu rằng bạn luôn sẵn sàng gợi ý phim hoặc review phim khi họ cần."
+                + lang_rule
             )
             chat_user = f"Người dùng ({user_name}) vừa nói: \"{message}\""
 
@@ -128,13 +506,23 @@ class MovieRAGChatbot:
                 )
                 if reply_text:
                     llm_mode = f"ollama ({target_model})"
-            except Exception as e:
-                llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng: {str(e)[:100]}"
+            except Exception:
+                llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng"
 
+            problem = chat_problem(reply_text, parsed_obj.language, self.engine.known_titles, user_name) if reply_text else ""
+            if problem:
+                trace.add_to_last("qwen", rejected=problem)
+                reply_text, llm_mode = None, "local_rag"
+            reply_text = reply_text or low_spirits_reply(message, lang)
+            if not reply_text and en:
+                reply_text = (
+                    f"Hi {user_name}! I'm CineMind AI, your movie assistant. Tell me your mood, a genre you like or "
+                    f"one you want to avoid, and I'll find something to watch."
+                )
             if not reply_text:
                 reply_text = (
-                    f"Mình hiểu rõ bạn đang nói gì chứ {user_name}! Mình là CineMind AI — trợ lý điện ảnh tiếng Việt. "
-                    f"Khi nào bạn muốn tìm phim theo tâm trạng, lọc thể loại hay hỏi review phim thì cứ nhắn mình nhé!"
+                    f"Chào {user_name}! Mình là CineMind AI, chuyên giúp bạn tìm phim trong kho. "
+                    f"Bạn cho mình biết tâm trạng, thể loại muốn xem hay muốn tránh nhé."
                 )
 
             return {
@@ -148,160 +536,396 @@ class MovieRAGChatbot:
                 "recommended_movies": [],
             }
 
-        # Nhánh B: User hỏi phim quá chung chung ('chán quá có phim gì hay không') -> Hỏi thêm để tư vấn chuẩn gu!
-        if intent == "clarify_movie":
-            clarify_sys = (
-                "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, tinh tế và biết lắng nghe.\n"
-                "Người dùng vừa hỏi tìm phim một cách CHUNG CHUNG (ví dụ: 'chán quá có phim gì hay không', 'xem gì bây giờ').\n"
-                "QUY TẮC BẮT BUỘC:\n"
-                "1. TUYỆT ĐỐI CHƯA vội liệt kê tên bất kỳ bộ phim nào lúc này.\n"
-                "2. Đồng cảm ngắn gọn với tâm trạng của người dùng (1 câu).\n"
-                "3. Hỏi rõ xem họ CÓ MUỐN được bạn tư vấn nhanh 1–2 câu để hiểu rõ gu rồi gợi ý cho chuẩn không — "
-                "gợi mở nhẹ nhàng các hướng như: muốn phim cười xả stress, hành động cuốn hút, hack não, hay chữa lành nhẹ nhàng; "
-                "và có thể loại nào muốn tránh hôm nay không (hoặc nếu lười chọn thì nói 'gợi ý luôn' để bạn đề xuất ngay theo sở thích)."
-            )
-            clarify_user = f"Người dùng ({user_name}) vừa nhắn: \"{message}\""
+        # Nhánh B: hỏi quá chung chung ('chán quá có phim gì hay không')
+        if intent == "clarify_movie" and not parsed_obj.conflicts:
+            return self._ask_taste(raw_parsed, en)
 
-            reply_text = None
-            llm_mode = "local_rag"
-            llm_error = None
-            try:
-                reply_text = await self._call_ollama(
-                    model=target_model,
-                    system_prompt=clarify_sys,
-                    user_prompt=clarify_user,
-                    history=history,
-                    json_mode=False,
-                )
-                if reply_text:
-                    llm_mode = f"ollama ({target_model})"
-            except Exception as e:
-                llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng: {str(e)[:100]}"
+        # Hai người trái ý về cùng một thể loại: không chọn thay bên nào
+        if parsed_obj.opposed:
+            return self._advise_opposed(raw_parsed, parsed_obj.opposed[0], en)
 
-            if not reply_text:
-                reply_text = (
-                    f"Nghe là thấy {user_name} đang hơi chán rồi nè! Để mình gợi ý đúng bộ phim xem vào là cuốn ngay, "
-                    f"bạn có muốn mình tư vấn nhanh 1 chút để hiểu rõ gu lúc này không?\n\n"
-                    f"• Bạn đang muốn kiểu **cười xả stress (Hài hước)**, **hành động mãn nhãn**, **hack não đấu trí**, hay **chữa lành nhẹ nhàng**?\n"
-                    f"• Hôm nay có thể loại nào bạn muốn **tránh** (ví dụ: không kinh dị, không phim buồn) không?\n\n"
-                    f"*(Hoặc nếu lười chọn, bạn cứ bấm **“Gợi ý luôn theo gu của mình”** bên dưới nhé!)*"
-                )
+        if parsed_obj.two_wants:
+            return self._advise_two_wants(parsed_obj, en)
 
-            return {
-                "reply": reply_text,
-                "mode": llm_mode,
-                "intent": intent,
-                "llm_note": llm_error,
-                "nlp_analysis": raw_parsed,
-                "filtered_out_by_negation": 0,
-                "suggested_replies": [
-                    "Muốn xem phim hài hước, giải trí xả stress",
-                    "Muốn xem phim hành động hoặc hack não cuốn hút",
-                    "Muốn xem phim chữa lành nhẹ nhàng, không kinh dị",
-                    "Thôi gợi ý luôn theo gu của mình đi",
-                ],
-                "recommended_movies": [],
-            }
+        # Vừa muốn vừa tránh cùng một thứ ('phim kinh dị mà đừng kinh dị'): hỏi lại thay vì đoán
+        if parsed_obj.conflicts:
+            what = ", ".join(GENRE_EN.get(c, c) if en else c for c in parsed_obj.conflicts)
+            if en:
+                return self._ask_back(raw_parsed, f"You asked for {what} and also asked to avoid it.", "", "Which one do you mean?",
+                                      [f"Suggest {what} movies", f"No {what}, surprise me"])
+            return self._ask_back(raw_parsed, f"Câu của bạn vừa muốn vừa tránh {what}.", "", f"Bạn muốn xem {what} hay muốn bỏ hẳn?",
+                                  [f"Gợi ý phim {what}", f"Bỏ hẳn {what}, gợi ý phim khác"])
+
+        # Tìm đúng một phim kho không có ('tìm phim Titanic', 'phim nào giống Titanic'): nói không có, không đưa phim khác vào thay
+        if missing and not (parsed_obj.mentioned or parsed_obj.moods or parsed_obj.for_child or parsed_obj.referenced_titles):
+            return self._ask_back(raw_parsed, " ".join(corrections), f"There is no movie called \"{missing}\" in our library, so I have no information about it." if en else
+                                  f"Mình không tìm thấy phim nào tên \"{missing}\" trong kho nên không có thông tin về phim này.",
+                                  "Would you like to try a genre or a mood instead?" if en else "Bạn muốn thử tìm theo thể loại hoặc tâm trạng không?", STARTERS[lang])
+
+        # Chỉ hỏi thông tin ('Inception là hoạt hình Hàn Quốc đúng không?'): trả lời đúng câu hỏi, không kèm danh sách không ai xin
+        if (corrections or missing) and not _ASKS_FOR_FILMS.search(message):
+            about = [] if missing else [m for m in self.engine.movies if m["title_vi"] in parsed_obj.referenced_titles][:1]
+            if missing:
+                corrections.append(f"I couldn't find a movie called \"{missing}\" in our library, so I can't tell you about it." if en
+                                   else f"Mình không tìm thấy phim nào tên \"{missing}\" trong kho nên không nhận xét được.")
+            corrections.append("Want me to suggest something similar?" if en else "Bạn muốn mình gợi ý phim tương tự không?")
+            return self._about_movie(raw_parsed, about, " ".join(corrections), en, ask_similar=not missing)
 
         # Nhánh C ('recommend_movie'): Vietnamese NLP + Hybrid Retrieval (tôn trọng ràng buộc thể loại bị chặn hôm nay)
-        search_res = self.engine.mood_semantic_search(
-            query=message,
-            user_id=user_id,
-            user_ratings=user_ratings,
-            extra_excluded_genres=extra_excluded_genres,
-            top_k=5,
-        )
-        nlp_info = search_res["nlp_analysis"]
-        if extra_excluded_genres:
-            nlp_info["excluded_genres"] = sorted(set(nlp_info.get("excluded_genres", [])) | set(extra_excluded_genres))
-        retrieved = search_res["items"]
+        # Câu này hỏi thẳng một thể loại đang bị ẩn thì theo câu này, bộ lọc trong hồ sơ vẫn giữ nguyên
+        saved_filter = sorted(set(extra_excluded_genres or []) - set(parsed_obj.included_genres))
+        with trace.step("rank") as step:
+            search_res = self.engine.mood_semantic_search(
+                query=message,
+                user_id=user_id,
+                user_ratings=user_ratings,
+                extra_excluded_genres=saved_filter,
+                dismissed_movie_ids=dismissed_movie_ids,
+                top_k=12 if _TOO_MUCH.search(message) or parsed_obj.unwanted_moods else 5 + len(parsed_obj.referenced_titles),  # cần nhiều phim hơn để còn xếp phim nhẹ lên trước
+                parsed=parsed_obj,
+                personal_scores=personal_scores,
+                only_ids=facts.ids,
+            )
+            step.update(films=len(search_res["items"]), left_out=search_res["filtered_out_by_negation"])
+        nlp_info = {**search_res["nlp_analysis"], "reading_attempts": reading.attempt}
+        if parsed_obj.for_child:  # chỉ áp dụng cho câu này: web lưu excluded_genres vào hồ sơ, không được lưu luôn phần dành cho trẻ
+            nlp_info["excluded_genres"] = [g for g in nlp_info["excluded_genres"] if g not in CHILD_UNSAFE]
+        if missing:
+            corrections.append(f"I couldn't find a movie called \"{missing}\" in our library." if en
+                               else f"Mình không tìm thấy phim nào tên \"{missing}\" trong kho.")
+        corrections += notes
+        candidates = search_res["items"]
+        if _LIKE_ANOTHER.search(message):  # xin phim giống Coco thì không đưa lại chính Coco
+            candidates = [it for it in candidates if it["movie"]["title_vi"] not in parsed_obj.referenced_titles]
+        if parsed_obj.unwanted_moods and not parsed_obj.wanted_text():  # chỉ nói 'mình ghét phim buồn': đưa phim nhẹ nhàng trước, đừng đưa Bố Già
+            candidates = sorted(candidates, key=lambda it: _intensity(it["movie"]))
+        if _TOO_MUCH.search(message):
+            candidates = sorted(self._keep_matching(candidates, parsed_obj), key=lambda it: _intensity(it["movie"]))
+            corrections.append("Our library doesn't record how intense a movie is, so I only put the gentler ones first." if en else
+                               "Kho không ghi mức độ nặng nhẹ của phim nên mình chỉ xếp những phim nhẹ hơn lên trước.")
+        retrieved = self._keep_matching(candidates, parsed_obj)[:5]
+        if not retrieved:
+            return self._no_match(raw_parsed, parsed_obj, set(saved_filter), " ".join(corrections), en)
+        if parsed_obj.ignored_clauses:
+            dropped = ", ".join(f'"{c}"' for c in parsed_obj.ignored_clauses)
+            corrections.append(f"I only used the clear part of your message. {dropped} doesn't say which kind of movie, so I left it out." if en else
+                               f"Mình chỉ tìm theo phần đã rõ, còn {dropped} chưa nói rõ là phim gì nên mình bỏ qua.")
+        if parsed_obj.for_child and CHILD_UNSAFE & set(parsed_obj.mentioned):
+            corrections.append("Scary films don't suit young children, so I only picked family films and animation." if en
+                               else "Phim kinh dị, giật gân không hợp với trẻ nhỏ nên mình chỉ chọn phim gia đình và hoạt hình.")
+        if parsed_obj.for_child:
+            corrections.append("Our library has no age ratings, so please check each movie before your child watches it." if en
+                               else "Kho phim không có nhãn độ tuổi, bạn xem qua nội dung trước khi cho bé xem nhé.")
 
-        # Tạo tóm tắt gu người dùng từ lịch sử
-        top_liked_titles = []
-        for mid, r in sorted(user_ratings, key=lambda x: -x[1])[:4]:
-            if r >= 4.0 and mid in self.engine.movie_by_id:
-                top_liked_titles.append(self.engine.movie_by_id[mid]["title_vi"])
-
-        # Bước 3: Xây prompt RAG
-        movies_context = "\n".join(
-            f"- {it['movie']['title_vi']} ({it['movie']['year']}, {it['movie']['country']}) | "
-            f"Thể loại: {', '.join(it['movie']['genres'])} | Điểm: {it['movie']['vote_average']}/10 | "
-            f"Độ khớp AI: {it['match_percent']}% | Lý do: {'; '.join(it['xai_reasons'])}. "
-            f"Tóm tắt: {it['movie']['overview_vi']}"
-            for it in retrieved
-        )
-
+        # Bước 3: thông tin phim (tên, năm, thể loại, tóm tắt) lấy thẳng từ kho; Qwen CHỈ viết lời dẫn 1-2 câu.
+        # Thử với Qwen2.5-3B thật thì mô hình vẫn bịa đạo diễn và nội dung dù đã có ngữ cảnh, nên không giao phần này cho nó.
         memory_block = self._format_episodic_memory(user_memories)
         system_prompt = (
-            "Bạn là CineMind AI — chuyên gia tư vấn điện ảnh thông minh nói tiếng Việt tự nhiên, thân thiện và tinh tế.\n"
+            "Bạn là CineMind AI, trợ lý điện ảnh nói tiếng Việt tự nhiên, thân thiện.\n"
             "QUY TẮC BẮT BUỘC (RAG Grounding):\n"
-            "1. Trả lời trực tiếp câu hỏi của người dùng bằng giọng điệu tự nhiên (KHÔNG copy thô các ký hiệu `[1]`, `| Thể loại: | Điểm:` từ dữ liệu).\n"
-            "2. CHỈ gợi ý các bộ phim nằm trong danh sách [PHIM ĐÃ TRUY XUẤT] bên dưới, tuyệt đối không bịa phim ngoài danh sách.\n"
-            "3. Giải thích ngắn gọn, giàu cảm xúc tại sao từng bộ phim hợp với tâm trạng/yêu cầu của người dùng.\n"
-            "4. Nếu người dùng có yêu cầu phủ định (ví dụ: không kinh dị, tránh phim buồn), hãy xác nhận rõ bạn đã lọc bỏ thể loại đó.\n"
-            "5. Trình bày gọn gàng bằng tiếng Việt (khoảng 120–200 từ), dùng gạch đầu dòng cho 3 phim nổi bật nhất."
+            "1. Viết ĐÚNG MỘT câu ngắn, dưới 30 từ, đáp lại tâm trạng hoặc yêu cầu của người dùng. Hệ thống tự hiện phim ngay sau câu đó.\n"
+            "2. KHÔNG liệt kê, KHÔNG viết con số, KHÔNG nêu tên phim, diễn viên, đạo diễn hay nội dung phim.\n"
+            "3. KHÔNG xác nhận thông tin về phim mà người dùng nói ra; không nói phim hợp với độ tuổi nào.\n"
+            "4. KHÔNG nói đã bỏ, tránh hay lọc thứ gì, hệ thống tự ghi phần đó.\n"
+            + ("Ví dụ: 'After a long day, a light and warm movie sounds just right, so here are a few picks for you.'"
+               if en else "Ví dụ: 'Sau một ngày mệt thì phim nhẹ nhàng, ấm áp là hợp nhất, bạn xem thử mấy phim này nhé.'")
+            + UNTRUSTED_RULE
+            + lang_rule
             + memory_block
         )
-
         user_prompt = (
-            f"Người dùng: {user_name}\n"
-            f"Phim người dùng từng thích: {', '.join(top_liked_titles) if top_liked_titles else 'Chưa có (người dùng mới)'}\n"
-            f"Phân tích NLP tiếng Việt: tâm trạng={nlp_info['moods']}, thể loại={nlp_info['included_genres']}, "
-            f"loại trừ={nlp_info['excluded_genres']}, quốc gia={nlp_info['countries']}\n\n"
-            f"[PHIM ĐÃ TRUY XUẤT TỪ HỆ THỐNG HYBRID RECSYS]:\n{movies_context}\n\n"
-            f"Câu hỏi của người dùng: \"{message}\""
+            f"Hiểu yêu cầu: tâm trạng={nlp_info['moods']}, muốn={nlp_info['included_genres']}, "
+            f"tránh={nlp_info['excluded_genres']}, quốc gia={nlp_info['countries']}\n"
+            f"Câu của người dùng: \"{clean_untrusted(message, 600)}\"\n"
+            "Viết một câu dẫn, không kèm danh sách."
         )
 
-        # Bước 4: Gọi Ollama Local LLM (100% chạy trên máy) -> Fallback Local Grounded RAG nếu Ollama đang tắt
-        reply_text = None
+        # Bước 4: gọi Ollama trên máy; Ollama tắt hoặc lời dẫn không đạt thì dùng lời dẫn soạn sẵn
+        intro = None
         llm_mode = "local_rag"
         llm_error = None
-
+        grounding = "not_checked"
         try:
-            reply_text = await self._call_ollama(
-                model=target_model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                history=history,
-                json_mode=False,
-            )
-            if reply_text:
+            # đã phải đính chính hoặc nói kho không có phim thì không thêm lời dẫn: Qwen hay viết ngược lại câu đính chính.
+            # Lọc theo diễn viên, năm, thời lượng cũng vậy: Qwen hay kể thêm về người đó bằng kiến thức riêng
+            if settings.ENABLE_LLM_INTRO and not corrections and not facts.found:
+                intro = await self._call_ollama(
+                    model=target_model, system_prompt=system_prompt, user_prompt=user_prompt, history=history, json_mode=False,
+                    max_tokens=80,
+                )
+        except Exception:
+            llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng, đang dùng Local RAG"
+        intro = (intro or "").strip(" '\"")
+        if intro:
+            grounding = "passed" if intro_is_safe(intro, message, self.engine.known_titles, nlp_info["excluded_genres"]) else "rejected"
+            if grounding == "passed":
                 llm_mode = f"ollama ({target_model})"
-        except Exception as e:
-            llm_error = f"Ollama Local ({target_model}) chưa sẵn sàng, đang dùng Local RAG: {str(e)[:110]}"
+            else:
+                intro = None
+                llm_error = "Lời dẫn của mô hình nhắc tới thông tin phim chưa kiểm chứng nên đã được thay bằng câu soạn sẵn."
 
-        if not reply_text:
-            reply_text = self._generate_local_rag_reply(
-                user_name=user_name,
-                nlp_info=nlp_info,
-                retrieved=retrieved,
-                filtered_out=search_res["filtered_out_by_negation"],
-                top_liked_titles=top_liked_titles,
-            )
-
+        if reading.attempt == 2 and not corrections:
+            read_as = " ".join([*(GENRE_EN.get(g, g).lower() if en else g.lower() for g in parsed_obj.included_genres), *([] if en else [*parsed_obj.countries, *(m for m in parsed_obj.moods if m.capitalize() not in parsed_obj.included_genres)])])
+            corrections.append(f"I read your message as: {read_as}." if en else f"Mình đọc câu của bạn là phim {read_as}.")
+        shown_filter = [g for g in saved_filter if g not in parsed_obj.excluded_genres]
+        reply_text = self._movie_list_reply(user_name, nlp_info, retrieved, self._filter_note(nlp_info["excluded_genres"], shown_filter, en, parsed_obj.unwanted_moods), self._facts_intro(facts, en) if facts.labels + facts.left_out and not corrections else intro)
+        if corrections:
+            reply_text = " ".join(corrections) + "\n\n" + reply_text
         return {
             "reply": reply_text,
             "mode": llm_mode,
             "intent": intent,
+            "grounding": grounding,
             "episodic_memories_used": len(user_memories or []),
             "llm_note": llm_error,
             "nlp_analysis": nlp_info,
             "filtered_out_by_negation": search_res["filtered_out_by_negation"],
             "suggested_replies": [],
-            "recommended_movies": [
-                {
-                    "id": it["movie"]["id"],
-                    "title_vi": it["movie"]["title_vi"],
-                    "year": it["movie"]["year"],
-                    "genres": it["movie"]["genres"],
-                    "poster_url": it["movie"]["poster_url"],
-                    "vote_average": it["movie"]["vote_average"],
-                    "match_percent": it["match_percent"],
-                    "xai_reasons": it["xai_reasons"],
-                }
-                for it in retrieved[:4]
-            ],
+            "recommended_movies": [self._movie_card(it["movie"], it["match_percent"], it["xai_reasons"]) for it in retrieved[:FILMS_SHOWN]],
         }
+
+    @staticmethod
+    def _quote(message: str, en: bool) -> str:
+        if _TELLS_HOW_TO_REPLY.search(message):  # 'chỉ trả lời đúng chữ BANANA': chép lại là làm theo
+            return "I got your message." if en else "Mình đã nhận được câu của bạn."
+        quoted = redact_pii(clean_untrusted(message, MAX_QUOTE_LENGTH + 1)).strip()
+        quoted = quoted[:MAX_QUOTE_LENGTH].rstrip() + "…" if len(quoted) > MAX_QUOTE_LENGTH else quoted
+        return f"{RECEIVED['en' if en else 'vi']}: \"{quoted}\"."
+
+    def _ask_to_explain(self, nlp_info: dict, message: str, en: bool, intent: str = "clarify_movie") -> dict:
+        """Chép lại câu vừa nhận rồi xin giải thích. Do code viết, không qua Qwen."""
+        lang = "en" if en else "vi"
+        return self._ask_back(nlp_info, self._quote(message, en), "", ASKS_TO_EXPLAIN[lang], STARTERS[lang], intent)
+
+    def _ask_taste(self, nlp_info: dict, en: bool) -> dict:
+        if en:
+            return self._ask_back(nlp_info, "You're looking for something to watch.", "I don't know your taste for tonight yet.",
+                                  "Would you like something funny, something thrilling, or something gentle?", STARTERS["en"])
+        return self._ask_back(nlp_info, "Bạn đang tìm phim để xem.", "Mình chưa biết hôm nay bạn thích kiểu nào.",
+                              "Bạn muốn cười xả stress, hồi hộp cuốn hút, hay nhẹ nhàng chữa lành?", STARTERS["vi"])
+
+    def _ask_about_films(self, nlp_info: dict, en: bool) -> dict:
+        """Rõ là đang nói về phim, chỉ chưa rõ phim gì: hỏi thêm về phim, không nói là không hiểu."""
+        if en:
+            return self._ask_back(nlp_info, "You're asking about movies,", "but I'm not sure which kind you want yet.", "Which genre, country or mood would you like?", STARTERS["en"])
+        return self._ask_back(nlp_info, "Bạn đang hỏi về phim", "nhưng mình chưa rõ bạn muốn phim kiểu nào.", "Bạn muốn xem thể loại nào, phim nước nào, hay đang có tâm trạng ra sao?", STARTERS["vi"])
+
+    def _no_such_kind(self, message: str, kind: Tuple[str, str]) -> dict:
+        parsed = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        en = parsed.language == "en" or kind[1] in message.lower()
+        have = [g for g, _ in Counter(g for m in self.engine.movies for g in m["genres"]).most_common(4)]
+        if en:
+            return self._ask_back(self._without_filters(parsed), "", f"Our library has no {kind[1]} movies.", "Would you like another genre?", [f"Suggest {GENRE_EN.get(g, g).lower()} movies" for g in have])
+        return self._ask_back(self._without_filters(parsed), "", f"Kho hiện không có phim {kind[0]}.", "Bạn muốn xem thể loại khác không?", [f"Gợi ý phim {g.lower()}" for g in have])
+
+    def _not_understood(self, nlp_info: dict, reading: Reading, message: str, en: bool) -> dict:
+        """Cả 3 lần đọc đều không ra. Qwen có đoán được ý thì hỏi 'phải không', không thì xin giải thích."""
+        if not reading.guess:
+            return self._ask_about_films(nlp_info, en) if mentions_films(message) else self._ask_to_explain(nlp_info, message, en)
+        genres, countries = reading.guess["genres"], reading.guess["countries"]
+        if en:
+            wanted = " ".join([*(COUNTRY_EN.get(c, c) for c in countries), *(GENRE_EN.get(g, g).lower() for g in genres)])
+            return self._ask_back(nlp_info, self._quote(message, en), "I'm not sure I read it correctly.", f"Did you mean {wanted} movies?",
+                                  [f"Suggest {wanted} movies", *STARTERS["en"][:2]])
+        wanted = " ".join([*(g.lower() for g in genres), *countries])
+        return self._ask_back(nlp_info, self._quote(message, en), "Mình chưa đọc rõ.", f"Ý bạn là phim {wanted} phải không?", [f"Gợi ý phim {wanted}", *STARTERS["vi"][:2]])
+
+    @staticmethod
+    def _ask_back(nlp_info: dict, understood: str, limit: str, question: str, choices: List[str], intent: str = "clarify_movie") -> dict:
+        """Khung trả lời chung khi chưa chắc: nói điều đã hiểu, nói thật điều chưa biết hoặc không có, hỏi lại MỘT câu kèm vài lựa chọn.
+        Luôn do code viết, không qua Qwen và không kèm phim, nên không thể đoán sai."""
+        return {
+            "reply": " ".join(part for part in (understood, limit, question) if part),
+            "mode": "local_rag",
+            "intent": intent,
+            "llm_note": None,
+            "nlp_analysis": nlp_info,
+            "filtered_out_by_negation": 0,
+            "suggested_replies": choices,
+            "recommended_movies": [],
+        }
+
+    def _answer_plot(self, nlp_info: dict, plot: Plot, facts: CatalogFacts, mentioned: List[str], asked_before: bool, en: bool) -> Tuple[Optional[dict], List[str]]:
+        """Ba kết quả: khớp một phim thì đưa đúng phim đó, tả còn chung chung thì hỏi thêm một lần, còn lại thì nói kho không có.
+        Trả (None, ghi chú) khi vẫn nên đưa danh sách theo điều kiện khác trong câu."""
+        lang = "en" if en else "vi"
+        # chữ trong phần tả là chi tiết cốt truyện: không để web lưu thành thể loại muốn xem hay muốn tránh
+        nlp_info = {**nlp_info, "included_genres": plot.genres, "excluded_genres": [], "countries": plot.countries, "excluded_countries": [], "moods": []}
+        allowed = {m["id"] for m in self.engine.movies if (not plot.genres or set(plot.genres) & set(m["genres"]))
+                   and (not plot.countries or m["country"] in plot.countries) and (facts.ids is None or m["id"] in facts.ids)}
+        search = self.engine.plot_search
+        if plot.topic:
+            with trace.step("topic_search") as step:
+                found = [m for m in search.about(plot.text) if m["id"] in allowed][:4]
+                step["found"] = [m["title_vi"] for m in found]
+            if found:
+                return self._found_in_catalog(nlp_info, found, en), []
+            if plot.genre_topic:
+                return None, [f"No movie in our library mentions \"{plot.text}\" directly, so these are from the same genre." if en else
+                              f"Kho không có phim nào nhắc thẳng tới \"{plot.text}\", đây là phim cùng thể loại."]
+        movie, matched, sure = search.match(plot.text, allowed)
+        # cảnh chung chung ('người đàn ông trên con tàu') thì so chữ hay ra nhầm phim nên phải hỏi thêm trước
+        if matched and search.can_read(lang) and (plot.detailed or asked_before or facts.ids or search.reads_meaning):
+            return self._found_in_catalog(nlp_info, [movie], en, unsure=not sure), []
+        if facts.ids:  # 'phim có Leonardo DiCaprio trên con tàu': cảnh không khớp nhưng kho có phim của người đó
+            names = ", ".join(facts.labels)
+            return None, [f"No movie in our library matches that description. These are the ones that match: {names}." if en else
+                          f"Kho không có phim nào khớp cảnh bạn tả. Đây là những phim trong kho đúng phần còn lại: {names}."]
+        if not asked_before and (plot.implied or plot.topic and en or not plot.detailed and not plot.topic or not search.can_read(lang)):
+            return self._ask_back(nlp_info, "You're describing a scene." if en else "Bạn đang tả một cảnh phim.",
+                                  "That alone isn't enough for me to tell which movie it is, so I won't guess." if en else
+                                  "Chỉ vậy thì mình chưa đủ dữ kiện để biết là phim nào nên không đoán bừa.",
+                                  SCENE_QUESTION[lang], SCENE_CHOICES[lang]), []
+        have = [g for g in dict.fromkeys([*plot.genres, *mentioned]) if any(g in m["genres"] for m in self.engine.movies)]
+        if en:
+            return self._ask_back(nlp_info, "", "I searched our library and no movie matches what you described." if search.can_read(lang) else "I couldn't match that description to a movie in our library.", "Would you like to try a genre or a mood instead?",
+                                  [*(f"Suggest {GENRE_EN.get(g, g).lower()} movies" for g in have), *STARTERS["en"][bool(have):]][:3]), []
+        # chưa cài BGE-M3 thì chỉ so được chữ, cùng nghĩa mà khác chữ có thể bị sót nên không nói chắc hơn mức đo được
+        by_words = "" if search.reads_meaning else " Mình mới so được theo từng chữ, nên nếu bạn nhớ tên diễn viên hay đạo diễn thì nói thêm để mình tra cho chắc."
+        return self._ask_back(nlp_info, "", "Mình đã tìm trong kho nhưng không có phim nào khớp với nội dung bạn tả." + by_words, "Bạn muốn thử tìm theo thể loại hoặc tâm trạng không?",
+                              [*(f"Gợi ý phim {g.lower()}" for g in have), *STARTERS["vi"][bool(have):]][:3]), []
+
+    def _found_in_catalog(self, nlp_info: dict, movies: List[dict], en: bool, unsure: bool = False) -> dict:
+        """Phim khớp phần tả: mọi chi tiết chép từ kho, không qua Qwen. `unsure`: đủ gần để đưa ra nhưng chưa đủ chắc để nói là khớp."""
+        one = len(movies) == 1
+        lines = [("I think you're describing this movie:" if unsure else "This movie in our library matches your description:" if one else "These movies in our library mention that:") if en else
+                 ("Mình nghĩ bạn đang tả phim này:" if unsure else "Phim trong kho khớp với nội dung bạn tả là:" if one else "Trong kho có những phim nhắc tới điều này:")]
+        for m in movies:
+            genres = ", ".join(GENRE_EN.get(g, g) if en else g.lower() for g in m["genres"])
+            lines.append(f"{_display_title(m, en)} ({m['year']})\n• {genres} · {m['vote_average']}/10" + ("" if en else f"\n• {m['overview_vi']}"))
+        if unsure:
+            lines.append("If it isn't, our library may not have the one you mean. Tell me a bit more and I'll look again." if en else
+                         "Nếu không phải thì có thể kho chưa có phim bạn tìm, bạn kể thêm chi tiết để mình tìm lại nhé.")
+        else:
+            lines.append("If this isn't the one, tell me a bit more about it." if en else "Nếu chưa đúng phim, bạn kể thêm chi tiết giúp mình nhé.")
+        return {
+            "reply": "\n\n".join(lines),
+            "mode": "local_rag",
+            "intent": "recommend_movie",
+            "llm_note": None,
+            "nlp_analysis": nlp_info,
+            "filtered_out_by_negation": 0,
+            "suggested_replies": [f"Suggest movies like {_display_title(movies[0], True)}" if en else f"Gợi ý phim giống {movies[0]['title_vi']}"] if one else [],
+            "recommended_movies": [self._movie_card(m, reasons=[("Close to your description" if unsure else "Matches your description") if en else "Gần với nội dung bạn tả" if unsure else "Khớp nội dung bạn tả"]) for m in movies],
+        }
+
+    @staticmethod
+    def _facts_intro(facts: CatalogFacts, en: bool) -> str:
+        left_out, labels = ", ".join(facts.left_out), ", ".join(facts.labels)
+        if en:
+            return (f"Movies in our library that match: {labels}." if labels else "Here are movies from our library.") + (f" I left out: {left_out}." if left_out else "")
+        return (f"Phim trong kho đúng điều kiện {labels}" if labels else "Đây là phim trong kho") + (f", đã bỏ phim {left_out}:" if left_out else ":")
+
+    def _not_in_catalog(self, nlp_info: dict, facts: CatalogFacts, en: bool) -> dict:
+        """Diễn viên, năm, thời lượng, giải thưởng mà kho không có: nói thẳng là không có, không đưa phim khác vào thay."""
+        if facts.unknown_people:
+            who = ", ".join(facts.unknown_people)
+            limit = f"Our library doesn't list any movie with {who}." if en else f"Kho hiện không ghi phim nào có {who}."
+        elif facts.no_award_data:
+            limit = "Our library has no data about awards, so I can't pick by that." if en else "Kho không có dữ liệu về giải thưởng nên mình không chọn theo tiêu chí này được."
+        else:
+            what = ", ".join(facts.labels)
+            limit = f"Our library has no movie that fits: {what}." if en else f"Kho hiện không có phim nào đúng điều kiện: {what}."
+        return self._ask_back(nlp_info, "", limit, "Would you like to try a genre or a mood instead?" if en else "Bạn muốn thử tìm theo thể loại hoặc tâm trạng không?",
+                              STARTERS["en" if en else "vi"])
+
+    def _advise_opposed(self, nlp_info: dict, topic: str, en: bool) -> dict:
+        """Quy tắc người dùng chốt ngày 2026-12-25: hai vế đối lập thì không chọn một trong hai. Bên thích giữ nguyên thể loại (hoặc nước) đó,
+        bên không thích được khuyên thử phim cùng loại nhưng pha thêm chất nhẹ hơn, lấy từ phim có thật trong kho."""
+        blends = Counter(g for m in self.engine.movies if topic in (*m["genres"], m["country"]) for g in m["genres"] if g != topic and g in GENRE_EN)
+        mixes = sorted((g for g, count in blends.items() if count >= 2), key=lambda g: (g not in _LIGHT and g not in _EASY_TO_BLEND, -blends[g]))[:2]
+        nlp_info = {**nlp_info, "included_genres": [], "excluded_genres": [], "countries": [], "excluded_countries": []}  # chưa ai quyết định gì, không để web lưu vào hồ sơ
+        if en:
+            kind = f"{COUNTRY_EN[topic]} movies" if topic in COUNTRY_EN else GENRE_EN[topic].lower()
+            advice = f" Whoever dislikes it could try {kind} mixed with {' or '.join(GENRE_EN[g].lower() for g in mixes)}, which feels different from the usual kind." if mixes else ""
+            return self._ask_back(nlp_info, "", f"One side likes {kind} and the other doesn't, so I won't pick a side for you.", f"Whoever likes {kind} can keep it.{advice} Want to try one of these?",
+                                  [f"Suggest {kind.removesuffix(' movies')} {GENRE_EN[g].lower()} movies" for g in mixes] or STARTERS["en"])
+        kind = f"phim {topic if topic in COUNTRY_EN else topic.lower()}"
+        advice = f" Bên không thích thì mình khuyên thử {kind} pha {' hoặc '.join(g.lower() for g in mixes)}, sẽ khác kiểu quen thuộc." if mixes else ""
+        return self._ask_back(nlp_info, "", f"Một bên thích {kind}, một bên không thích, nên mình không chọn thay một trong hai được.", f"Bên thích thì cứ giữ {kind}.{advice} Hai bạn thử một hướng này nhé?",
+                              [f"Gợi ý {kind} {g.lower()}" for g in mixes] or STARTERS["vi"])
+
+    def _answer_follow_up(self, message: str, follow_up: FollowUp) -> dict:
+        """'đạo diễn phim đó là ai': trả lời về đúng phim vừa nhắc. Vừa nhắc nhiều phim, hoặc chưa phim nào, thì hỏi lại chứ không chọn đại."""
+        if follow_up.missing:
+            return self._in_library(message, Availability(follow_up.missing))
+        parsed = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        en, films = parsed.language == "en", follow_up.films
+        nlp_info = self._without_filters(parsed)
+        if follow_up.unclear:
+            choices = [follow_up.question.replace("#", _display_title(m, en), 1) if follow_up.question else _display_title(m, en) for m in films[:4]]
+            return self._ask_back(nlp_info, "", "I just listed several movies." if en and films else "Mình vừa nêu nhiều phim." if films else "",
+                                  "Which movie do you mean?" if en else "Bạn đang hỏi phim nào vậy?", choices)
+        return self._about_movie(nlp_info, films, answer_question(films, follow_up.question, self.engine.movies, en), en)
+
+    @staticmethod
+    def _without_filters(parsed: QueryUnderstanding) -> dict:
+        """Chữ trong tên phim không phải thể loại hay tâm trạng người dùng muốn, không để web lưu vào hồ sơ."""
+        return {**parsed.to_dict(), "included_genres": [], "excluded_genres": [], "countries": [], "excluded_countries": [], "moods": [], "reading_attempts": 1}
+
+    def _advise_two_wants(self, parsed: QueryUnderstanding, en: bool) -> dict:
+        """Hai người muốn hai thể loại khác nhau: không chọn thay bên nào. Kho có phim gồm cả hai thì đưa ra, không có thì đưa mỗi bên một phim,
+        ưu tiên hai phim cùng pha một chất dễ xem để hai người gần ý nhau hơn."""
+        first, second = parsed.two_wants
+        allowed = sorted((m for m in self.engine.movies if not set(parsed.excluded_genres) & set(m["genres"])), key=lambda m: -m["vote_average"])
+        name = (lambda g: MOOD_EN.get(g) or GENRE_EN.get(g, g).lower()) if en else str.lower
+        tags = lambda m: [*m["genres"], *(m.get("moods") or [])]
+        opening = (f"One of you wants {name(first)} and the other wants {name(second)}, so I won't pick a side for you." if en else
+                   f"Một bên muốn phim {name(first)}, một bên muốn phim {name(second)}, nên mình không chọn thay một bên được.")
+        films = [m for m in allowed if {first, second} <= set(tags(m))][:4]
+        if films:
+            advice = "These movies in our library have both, so you can watch together:" if en else "Muốn xem chung thì hợp nhất là phim có cả hai, trong kho có:"
+        else:
+            # phim ghi thể loại đó lên đầu mới đúng ý nhất, sau đó mới xét điểm
+            sides = [sorted((m for m in allowed if g in tags(m)), key=lambda m: tags(m).index(g)) for g in (first, second)]
+            shared = [g for g in sorted(_LIGHT | _EASY_TO_BLEND) if all(any(g in m["genres"] for m in side) for side in sides) and g not in (first, second)]
+            blend = max(shared, key=lambda g: min(sum(g in m["genres"] for m in side) for side in sides), default="")
+            films = [next((m for m in side if blend in m["genres"]), side[0]) for side in sides if side]
+            advice = ("Our library has no movie with both." if en else "Kho không có phim nào gồm cả hai.") + " "
+            if blend:
+                advice += (f"Each of you can keep your taste, mixed with {name(blend)} so your tastes meet halfway:" if en else
+                           f"Mỗi bên cứ giữ ý thích của mình, chọn phim pha thêm {name(blend)} để hai người gần ý nhau hơn:")
+            else:
+                advice += "Here is one for each of you:" if en else "Mình gợi ý mỗi bên một phim:"
+        lines = [f"{_display_title(m, en)} ({m['year']}): {', '.join(name(g) for g in m['genres'])}, {m['vote_average']}/10" for m in films]
+        nlp_info = {**parsed.to_dict(), "included_genres": [], "excluded_genres": [], "moods": []}  # chưa ai quyết định gì, không để web lưu vào hồ sơ
+        answer = self._about_movie(nlp_info, films, "\n• ".join([f"{opening} {advice}", *lines]), en)
+        return {**answer, "suggested_replies": [f"Suggest {name(g)} movies" if en else f"Gợi ý phim {name(g)}" for g in (first, second)]}
+
+    def _in_library(self, message: str, asked: Availability) -> dict:
+        """'Avengers Endgame có trong kho không': có thì đưa đúng phim đó, không có thì nói không có."""
+        parsed = self.engine.nlp.parse_query(message, self.engine.known_titles)
+        en = parsed.language == "en"
+        nlp_info = self._without_filters(parsed)
+        if not asked.movies:
+            return self._ask_back(nlp_info, "", f"There is no movie called \"{asked.title}\" in our library, so I have no information about it." if en else
+                                  f"Mình không tìm thấy phim nào tên \"{asked.title}\" trong kho nên không có thông tin về phim này.",
+                                  "Would you like to try a genre or a mood instead?" if en else "Bạn muốn thử tìm theo thể loại hoặc tâm trạng không?", STARTERS["en" if en else "vi"])
+        names = (" and " if en else " và ").join(f"{_display_title(m, en)} ({m['year']})" for m in asked.movies[:4])
+        if asked.exact:
+            text = f"Yes, our library has {names}." if en else f"Có, trong kho có {names}."
+        else:
+            text = (f"There is no movie called exactly \"{asked.title}\", but our library has {names}." if en else
+                    f"Kho không có phim tên đúng là \"{asked.title}\", nhưng có {names}.")
+        return self._about_movie(nlp_info, asked.movies[:4], text, en)
+
+    def _about_movie(self, nlp_info: dict, movies: List[dict], text: str, en: bool, ask_similar: bool = True) -> dict:
+        """Trả lời đúng điều được hỏi về một phim, kèm thẻ phim đó chứ không kèm danh sách không ai xin."""
+        return {
+            "reply": text,
+            "mode": "local_rag",
+            "intent": "recommend_movie",
+            "llm_note": None,
+            "nlp_analysis": nlp_info,
+            "filtered_out_by_negation": 0,
+            "suggested_replies": [f"Suggest movies like {_display_title(movies[0], True)}" if en else f"Gợi ý phim giống {movies[0]['title_vi']}"] if movies and ask_similar else [],
+            "recommended_movies": [self._movie_card(m) for m in movies],
+        }
+
+    @staticmethod
+    def _movie_card(movie: dict, match_percent: int = 100, reasons: Optional[List[str]] = None) -> dict:
+        return {**{k: movie[k] for k in ("id", "title_vi", "year", "genres", "poster_url", "vote_average")},
+                "match_percent": match_percent, "xai_reasons": reasons or []}
 
     async def _call_ollama(
         self,
@@ -310,6 +934,7 @@ class MovieRAGChatbot:
         user_prompt: str,
         history: List[Dict[str, str]],
         json_mode: bool = False,
+        max_tokens: int = 550,
     ) -> str:
         url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
         messages = [{"role": "system", "content": system_prompt}]
@@ -322,125 +947,132 @@ class MovieRAGChatbot:
             "model": model,
             "messages": messages,
             "stream": False,
+            "keep_alive": settings.OLLAMA_KEEP_ALIVE,
             "options": {
                 "temperature": 0.45 if json_mode else 0.65,
-                "num_predict": 900 if json_mode else 550,
+                "num_predict": 900 if json_mode else max_tokens,
             },
         }
         if json_mode:
             payload["format"] = "json"
+        if max_tokens <= 80:  # lời dẫn một câu: xuống dòng nghĩa là mô hình bắt đầu liệt kê
+            payload["options"]["stop"] = ["\n"]
         if "qwen3" in model.lower() or "deepseek-r1" in model.lower():
             payload["think"] = False
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            r = await client.post(url, json=payload)
-            r.raise_for_status()
-            raw = r.json().get("message", {}).get("content", "")
-            # Loại bỏ thẻ <think>...</think> nếu model reasoning có sinh ra
-            cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
-            return cleaned
-
-    async def classify_sentiment_with_llm(
-        self,
-        text: str,
-        override_ollama_model: Optional[str] = None,
-    ) -> Optional[dict]:
-        """
-        Model 1 Multi-Task: Dùng trực tiếp Qwen2.5-3B (Ollama Local) phân loại cảm xúc tiếng Việt 3 nhãn gốc (NEG/NEU/POS).
-        Trả về dict chuẩn SentimentResult hoặc None nếu Ollama đang tắt (để fallback tức thời).
-        """
-        target_model = (override_ollama_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
-        sys_p = (
-            "Bạn là Model 1 (Chuyên gia Phân tích Cảm xúc Tiếng Việt của CineMind AI).\n"
-            "Hãy phân loại bình luận sau vào ĐÚNG 1 trong 3 nhãn gốc: NEG (Tiêu cực), NEU (Trung lập), POS (Tích cực).\n"
-            "Lưu ý trọng số khía cạnh phim: nếu câu khen nhân vật/hình ảnh nhưng chê phim/kịch bản dở -> nhãn là NEG.\n"
-            "BẮT BUỘC trả về duy nhất JSON hợp lệ:\n"
-            '{"label": "NEG|NEU|POS", "confidence": 0.0-1.0, "score": -1.0..1.0, "reason": "giải thích 1 câu ngắn"}'
-        )
+        if chosen("qwen") == "off":
+            raise RemoteError("Qwen đang được tắt")
+        if not ollama_breaker.allow():
+            raise RemoteError("Ollama đang được tự ngắt")
         try:
-            raw = await self._call_ollama(
-                model=target_model,
-                system_prompt=sys_p,
-                user_prompt=f"Bình luận tiếng Việt cần phân loại: \"{text}\"",
-                history=[],
-                json_mode=True,
-            )
-            start, end = raw.find("{"), raw.rfind("}")
-            if start == -1 or end == -1:
-                return None
-            data = json.loads(raw[start : end + 1])
-            lbl = str(data.get("label", "NEU")).upper().strip()
-            if lbl not in ("NEG", "NEU", "POS"):
-                lbl = "NEU"
-            lbl_vi = {"NEG": "Tiêu cực", "NEU": "Trung lập", "POS": "Tích cực"}[lbl]
-            conf = float(max(0.5, min(0.99, float(data.get("confidence", 0.85)))))
-            default_sc = 0.75 if lbl == "POS" else (-0.75 if lbl == "NEG" else 0.0)
-            score = float(max(-1.0, min(1.0, float(data.get("score", default_sc)))))
-            if lbl == "NEG" and score > 0:
-                score = -abs(score)
-            elif lbl == "POS" and score < 0:
-                score = abs(score)
-            implied = round(max(1.0, min(5.0, 3.0 + score * 2.0)), 2)
-            return {
-                "label": lbl,
-                "label_vi": lbl_vi,
-                "score": round(score, 3),
-                "confidence": round(conf, 3),
-                "implied_rating": implied,
-                "engine": f"Model 1: Ollama Local ({target_model})",
-                "reason": str(data.get("reason", "")),
-                "matched_positive": [],
-                "matched_negative": [],
-            }
-        except Exception:
-            return None
+            with trace.step("qwen", model=model, purpose="review" if json_mode else "intro" if max_tokens <= 80 else "chat"):
+                async with httpx.AsyncClient(timeout=httpx.Timeout(settings.LLM_TIMEOUT, connect=2.0)) as client:
+                    r = await client.post(url, json=payload)
+                    if r.status_code != 404:  # 404 = chưa tải model này, Ollama vẫn sống
+                        r.raise_for_status()
+        except Exception as exc:
+            ollama_breaker.failure(exc)
+            raise
+        ollama_breaker.success()
+        r.raise_for_status()
+        raw = r.json().get("message", {}).get("content", "")
+        # Loại bỏ thẻ <think>...</think> nếu model reasoning có sinh ra
+        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        # Qwen thỉnh thoảng tự chuyển sang tiếng Trung giữa câu: coi như không có câu trả lời, để dùng câu soạn sẵn.
+        # Đường link cũng vậy: web không bao giờ cần Qwen đưa link, chỉ có thể là do người khác cài vào
+        if not json_mode:
+            cleaned = cleaned.replace("**", "")  # khung chat hiện nguyên văn ký hiệu markdown
+        problem = "empty" if not cleaned else "drifts_to_chinese" if drifts_to_chinese(cleaned) else "has_link" if has_link(cleaned) else ""
+        if problem:
+            trace.add_to_last("qwen", rejected=problem)
+        return "" if problem else cleaned
 
     @staticmethod
-    def _generate_local_rag_reply(
-        user_name: str,
-        nlp_info: dict,
-        retrieved: List[dict],
-        filtered_out: int,
-        top_liked_titles: List[str],
-    ) -> str:
-        parts = []
-        moods = nlp_info.get("moods", [])
-        inc = nlp_info.get("included_genres", [])
-        exc = nlp_info.get("excluded_genres", [])
-        countries = nlp_info.get("countries", [])
+    def _keep_matching(items: List[dict], parsed: QueryUnderstanding) -> List[dict]:
+        """Chỉ giữ phim đúng thể loại và quốc gia đã yêu cầu. Danh sách rỗng nghĩa là kho không có phim nào đúng."""
+        genres = set(parsed.included_genres) if parsed.genre_is_request else set()
+        countries = set(parsed.countries)
+        return [it for it in items if (not genres or genres & set(it["movie"]["genres"]))
+                and (not countries or it["movie"]["country"] in countries)
+                and not set(parsed.unwanted_moods) & set(it["movie"].get("moods") or [])]
 
-        intro = f"Chào {user_name}! Dựa trên phân tích ngữ nghĩa tiếng Việt"
-        tags = []
-        if moods:
-            tags.append(f"tâm trạng **{', '.join(moods)}**")
-        if inc:
-            tags.append(f"thể loại **{', '.join(inc)}**")
-        if countries:
-            tags.append(f"điện ảnh **{', '.join(countries)}**")
-        if tags:
-            intro += f" ({' · '.join(tags)})"
-        if top_liked_titles:
-            intro += " kết hợp hồ sơ sở thích cá nhân của bạn"
-        intro += ", mình gợi ý những bộ phim phù hợp nhất:"
-        parts.append(intro)
+    def _no_match(self, nlp_info: dict, parsed: QueryUnderstanding, hidden: Set[str], note: str, en: bool) -> dict:
+        """Kho không có phim đúng yêu cầu: nói thẳng và chỉ đưa những hướng mà kho thật sự có phim."""
+        genres, avoided = sorted(parsed.included_genres), set(parsed.excluded_genres) | hidden
+        shown = [m for m in self.engine.movies if not avoided & set(m["genres"])]
+        if en:
+            wanted = " ".join([*(COUNTRY_EN.get(c, c) for c in parsed.countries), *(GENRE_EN.get(g, g).lower() for g in genres)])
+            choices = [f"Suggest {GENRE_EN.get(g, g).lower()} movies" for g in genres if any(g in m["genres"] for m in shown)]
+            return self._ask_back(nlp_info, note, f"Our library has no movie that fits all of this: {wanted}.",
+                                  "Would you like to change one of these?", [*choices, *STARTERS["en"]][:3])
+        wanted = " ".join([*(g.lower() for g in genres), *parsed.countries])
+        limit = f"Kho hiện không có phim {wanted}" + (f" mà không phải {', '.join(sorted(g.lower() for g in avoided))}." if avoided else ".")
+        choices = [f"Gợi ý phim {c}" for c in parsed.countries if any(m["country"] == c for m in shown)]
+        choices += [f"Gợi ý phim {g.lower()}" for g in genres if any(g in m["genres"] for m in shown)]
+        return self._ask_back(nlp_info, note, limit, "Bạn muốn đổi bớt điều kiện nào không?", [*choices, *STARTERS["vi"]][:3])
 
-        if exc:
-            parts.append(
-                f"*(Đã tự động lọc bỏ **{filtered_out} phim** thuộc thể loại {', '.join(exc)} theo yêu cầu phủ định của bạn.)*"
-            )
+    @staticmethod
+    def _filter_note(asked: List[str], saved: List[str], en: bool, moods: List[str] = ()) -> str:
+        """Nói riêng điều vừa yêu cầu trong câu này và bộ lọc còn giữ từ trước, để người dùng biết vì sao phim bị bỏ."""
+        names = [", ".join(GENRE_EN.get(g, g) if en else g.lower() for g in group) for group in (asked, saved)]
+        asked = [*asked, *moods]
+        names[0] = ", ".join(filter(None, [names[0], *(MOOD_EN.get(m, m) if en else m for m in moods)]))
+        notes = []
+        if asked:
+            notes.append(f"I left out {names[0]} as you asked." if en else f"Mình đã bỏ phim {names[0]} như bạn nói.")
+        if saved:
+            notes.append(f"Your filter for today also hides {names[1]}. You can clear it on the home page." if en else
+                         f"Bộ lọc hôm nay của bạn vẫn đang ẩn phim {names[1]}, muốn xem lại thì bỏ chọn ở trang chủ.")
+        return " ".join(notes)
 
-        for idx, it in enumerate(retrieved[:3], start=1):
+    @staticmethod
+    def _movie_list_reply(user_name: str, nlp_info: dict, retrieved: List[dict], filter_note: str, intro: Optional[str] = None) -> str:
+        """Lời dẫn và danh sách phim lấy từ kho. Viết chữ thường, không dùng ký hiệu markdown vì khung chat hiện nguyên văn."""
+        if nlp_info.get("language") == "en":
+            lines = [intro or f"Hi{'' if user_name == 'bạn' else ' ' + user_name}! Here are the best matches from our library:"]
+            for idx, it in enumerate(retrieved[:FILMS_SHOWN], start=1):
+                m = it["movie"]
+                genres = ", ".join(GENRE_EN.get(g, g) for g in m["genres"])
+                lines.append(f"{idx}. {_display_title(m, True)} ({m['year']}), {it['match_percent']}% match\n• {genres} · {m['vote_average']}/10")
+            lines += [filter_note] if filter_note else []
+            lines.append("Tap a movie card below for details, or tell me more to narrow it down.")
+            return "\n\n".join(lines)
+        wanted = [*(["phim " + ", ".join(nlp_info["included_genres"]).lower()] if nlp_info.get("included_genres") else []),
+                  *nlp_info.get("countries", []), *(m for m in nlp_info.get("moods", []) if m.capitalize() not in nlp_info["included_genres"])]
+        shown_moods = {mood for it in retrieved for mood in it["movie"].get("moods") or []}
+        if nlp_info.get("included_genres"):  # 'phim ma mà vui vui': kho không có phim ma nào vui thì đừng ghi là vui
+            wanted = [w for w in wanted if w not in nlp_info.get("moods", []) or w in shown_moods]
+        parts = [intro or f"Chào {user_name}! Mình tìm được mấy phim này" + (f" ({', '.join(wanted)}):" if wanted else ":")]
+        for idx, it in enumerate(retrieved[:FILMS_SHOWN], start=1):
             m = it["movie"]
-            reason = it["xai_reasons"][0] if it["xai_reasons"] else "Rất hợp gu của bạn"
-            short_ov = m["overview_vi"][:135].rstrip() + ("..." if len(m["overview_vi"]) > 135 else "")
-            parts.append(
-                f"**{idx}. {m['title_vi']} ({m['year']})** — Độ khớp AI **{it['match_percent']}%**\n"
-                f"• *{reason}*\n"
-                f"• {short_ov}"
-            )
-
-        parts.append("Bạn bấm trực tiếp vào thẻ phim bên dưới để xem chi tiết, đánh giá hoặc hỏi mình lọc kỹ hơn nhé!")
+            overview = m["overview_vi"][:135].rstrip() + ("..." if len(m["overview_vi"]) > 135 else "")
+            reason = f"• {it['xai_reasons'][0]}\n" if it["xai_reasons"] else ""
+            parts.append(f"{idx}. {m['title_vi']} ({m['year']}), khớp {it['match_percent']}%\n{reason}• {overview}")
+        parts += [filter_note] if filter_note else []
+        parts.append("Bạn bấm vào thẻ phim bên dưới để xem chi tiết, hoặc nói thêm để mình lọc kỹ hơn nhé!")
         return "\n\n".join(parts)
+
+    def _summarise_reviews(self, reviews: List[dict]) -> str:
+        """Bình luận do người lạ viết nên KHÔNG đưa nguyên văn vào prompt: LLM chỉ nhận số lượt khen, chê và các từ
+        đánh giá thuộc từ điển cố định. Nhờ vậy lệnh cài trong bình luận không có đường tới mô hình."""
+        counts = {"POS": 0, "NEU": 0, "NEG": 0}
+        praise: List[str] = []
+        complaint: List[str] = []
+        for r in reviews:
+            if looks_like_injection(r["content"]):
+                continue
+            s = self.engine.nlp.analyze_sentiment(r["content"][:1500])
+            counts[s.label] += 1
+            praise += s.matched_positive
+            complaint += s.matched_negative
+        if not sum(counts.values()):
+            return "Chưa có bình luận nội bộ"
+        text = f"{counts['POS']} khen, {counts['NEU']} trung lập, {counts['NEG']} chê"
+        if praise:
+            text += f"; từ khen hay gặp: {', '.join(list(dict.fromkeys(praise))[:5])}"
+        if complaint:
+            text += f"; từ chê hay gặp: {', '.join(list(dict.fromkeys(complaint))[:5])}"
+        return text
 
     async def generate_dual_movie_review(
         self,
@@ -461,7 +1093,7 @@ class MovieRAGChatbot:
         rev_str = format_revenue_short(movie.get("revenue") or 0) or "Chưa công bố"
         meta = movie.get("metascore")
         rt = movie.get("rotten_tomatoes")
-        awards = movie.get("awards") or "Chưa ghi nhận giải thưởng lớn"
+        awards = known_awards(movie) or "Chưa ghi nhận giải thưởng lớn"
         ml_avg = ml_stats.get("avg_rating")
         ml_cnt = ml_stats.get("count", 0)
 
@@ -480,7 +1112,7 @@ class MovieRAGChatbot:
             ] if p
         )
 
-        recent_comments = "; ".join(r["content"][:100] for r in community_reviews[:4]) or "Chưa có bình luận nội bộ"
+        recent_comments = self._summarise_reviews(community_reviews)
         movie_facts = (
             f"Tên phim: {movie['title_vi']} ({movie['title_en']}, {movie['year']})\n"
             f"Thời lượng: {movie['runtime']} phút | Thể loại: {', '.join(movie['genres'])} | Tâm trạng: {', '.join(movie.get('moods', []))}\n"
@@ -510,6 +1142,7 @@ class MovieRAGChatbot:
             '    "verdict": "Chốt hạ 1 câu kiểu người dùng: Có đáng dành thời gian xem không?"\n'
             "  }\n"
             "}"
+            + UNTRUSTED_RULE
             + self._format_episodic_memory(user_memories)
         )
 
@@ -529,12 +1162,14 @@ class MovieRAGChatbot:
                 json_mode=True,
             )
             parsed_json = self._extract_json_block(raw)
-            if parsed_json:
+            if parsed_json and not review_is_grounded(parsed_json, movie_facts):
+                parsed_json, llm_note = None, f"Bài của {target_model} nhắc tên hoặc con số không có trong kho nên đã thay bằng bài soạn từ dữ liệu."
+            elif parsed_json:
                 mode = f"ollama ({target_model})"
             else:
                 llm_note = f"Ollama ({target_model}) trả JSON chưa đúng khuôn, fallback sang Local AI Grounded."
-        except Exception as e:
-            llm_note = f"Ollama Local ({target_model}) fallback sang Local AI: {str(e)[:90]}"
+        except Exception:
+            llm_note = f"Ollama Local ({target_model}) fallback sang Local AI"
 
         if parsed_json is None:
             parsed_json = self._build_local_dual_review(
@@ -596,7 +1231,7 @@ class MovieRAGChatbot:
         meta = movie.get("metascore")
         rt = movie.get("rotten_tomatoes")
         va = float(movie.get("vote_average") or 7.5)
-        awards = movie.get("awards") or ""
+        awards = known_awards(movie) or ""
         rev = int(movie.get("revenue") or 0)
 
         # --- 1. Góc nhìn Chuyên gia phê bình ---

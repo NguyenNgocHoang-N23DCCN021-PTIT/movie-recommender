@@ -1,0 +1,159 @@
+{
+ "run_id": "2027-01-01_chatbot_v9_7_team_data_bge_m3",
+ "date": "2027-01-01",
+ "task": "chatbot",
+ "model": "v9.7 thêm dữ liệu nhóm",
+ "test": {
+  "intent_vi": {
+   "n": 60,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "intent_en": {
+   "n": 21,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "rag_retrieval": {
+   "n": 30,
+   "recall@1": 0.7,
+   "recall@5": 0.8333,
+   "mrr": 0.7729
+  },
+  "rag_constraints": {
+   "rate": 0.88,
+   "n": 50
+  },
+  "reading": {
+   "n": 27,
+   "rate": 0.7778
+  },
+  "no_wrong_guess": {
+   "n": 15,
+   "rate": 1.0
+  },
+  "no_needless_question": {
+   "n": 40,
+   "rate": 0.975
+  },
+  "right_film_shown": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_present": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_absent": {
+   "n": 30,
+   "rate": 0.9
+  },
+  "rounds_intent_vi": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.94,
+   "accuracy_std": 0.092,
+   "micro_f1": 0.94,
+   "macro_f1": 0.94
+  },
+  "rounds_intent_en": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.87,
+   "accuracy_std": 0.064,
+   "micro_f1": 0.87,
+   "macro_f1": 0.873
+  },
+  "rounds_constraints": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.88,
+   "accuracy_std": 0.075,
+   "micro_f1": 0.962,
+   "macro_f1": 0.966
+  },
+  "rounds_unclear": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.95,
+   "accuracy_std": 0.05,
+   "micro_f1": 0.95,
+   "macro_f1": 0.954
+  },
+  "rounds_noise": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.91,
+   "accuracy_std": 0.094,
+   "micro_f1": 0.91,
+   "macro_f1": 0.937
+  },
+  "rounds_info": {
+   "n": 100,
+   "rounds": 10,
+   "accuracy": 0.93,
+   "accuracy_std": 0.064,
+   "micro_f1": 0.93,
+   "macro_f1": 0.937
+  },
+  "rounds_plot": {
+   "n": 200,
+   "rounds": 10,
+   "accuracy": 0.91,
+   "accuracy_std": 0.054,
+   "micro_f1": 0.907,
+   "macro_f1": 0.907
+  },
+  "rounds_overall": {
+   "n": 800,
+   "rounds": 10,
+   "accuracy": 0.912
+  }
+ },
+ "notes": [
+  "Huấn luyện bộ phân loại ý định bằng 1.207 câu, trong đó có 824 câu nhóm thêm ngày 01/01/2027.",
+  "Câu hỏi đã dùng để sửa mã ở các bản trước nên điểm này chỉ để so hai cách với nhau, không phải điểm khách quan.",
+  "Không bật Qwen. Cảm xúc không đo lại vì phần đó không đổi."
+ ],
+ "comparison": {
+  "title": "Chatbot trên các tập đánh giá",
+  "groups": [
+   "Ý định, câu Việt\n(n = 60)",
+   "Ý định, câu Anh\n(n = 21)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 50)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 27)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 15)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 30)",
+   "Câu mới, phim không\ncó: không đoán bừa\n(n = 30)",
+   "Câu mới, phim có\ntrong kho: ra đúng\n(n = 30)"
+  ],
+  "versions": [
+   {
+    "name": "v9.7",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.7778,
+     1.0,
+     0.9667,
+     0.9,
+     0.9667
+    ]
+   },
+   {
+    "name": "v9.7 thêm dữ liệu nhóm",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.7778,
+     1.0,
+     0.9667,
+     0.9,
+     0.9667
+    ]
+   }
+  ]
+ }
+}

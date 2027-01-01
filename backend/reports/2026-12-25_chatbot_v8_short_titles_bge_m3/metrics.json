@@ -1,0 +1,118 @@
+{
+ "run_id": "2026-12-25_chatbot_v8_short_titles_bge_m3",
+ "date": "2026-12-25",
+ "task": "chatbot",
+ "model": "Tên rút gọn, có BGE-M3",
+ "in_use": false,
+ "test": {
+  "intent_vi": {
+   "n": 60,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "intent_en": {
+   "n": 21,
+   "acc": 1.0,
+   "macro_f1": 1.0
+  },
+  "rag_retrieval": {
+   "n": 30,
+   "recall@1": 0.7333,
+   "recall@5": 0.8333,
+   "mrr": 0.8018
+  },
+  "rag_constraints": {
+   "rate": 0.88,
+   "n": 50
+  },
+  "reading": {
+   "n": 27,
+   "rate": 0.963
+  },
+  "no_wrong_guess": {
+   "n": 15,
+   "rate": 1.0
+  },
+  "no_needless_question": {
+   "n": 40,
+   "rate": 0.975
+  },
+  "right_film_shown": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_present": {
+   "n": 30,
+   "rate": 0.9667
+  },
+  "plot_absent": {
+   "n": 30,
+   "rate": 0.9
+  },
+  "noise_holdout5": {
+   "n": 40,
+   "passed": 37,
+   "rate": 0.925
+  }
+ },
+ "notes": [
+  "Đo khi không bật Qwen, cùng bộ câu với các phiên bản trước. Các bộ câu ngắn đều do AI soạn.",
+  "Mọi bộ câu ở đây đã được xem khi sửa các bản trước, kể cả noise_holdout5, nên điểm chỉ để kiểm tra không bị kém đi. Lần đo đầu của noise_holdout5 nằm ở v6 và v7.",
+  "Cùng mã nguồn mà không cài BGE-M3 thì điểm bằng v6: plot_present 53,3%, plot_absent 93,3%, right_film_shown 76,7%.",
+  "Bộ nhớ của chatbot-service đo trên Linux khi có cả XLM-RoBERTa và BGE-M3: cao nhất khoảng 2,2 GB."
+ ],
+ "comparison": {
+  "title": "Chatbot trên các tập đánh giá",
+  "groups": [
+   "Ý định, câu Việt\n(n = 60)",
+   "Ý định, câu Anh\n(n = 21)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 50)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 27)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 15)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 30)",
+   "Câu mới, phim không\ncó: không đoán bừa\n(n = 30)",
+   "Câu mới, phim có\ntrong kho: ra đúng\n(n = 30)"
+  ],
+  "versions": [
+   {
+    "name": "Chỉ dùng dữ liệu kho",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.7667,
+     0.9333,
+     0.5
+    ]
+   },
+   {
+    "name": "Hiểu điều kiện loại trừ",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.7667,
+     0.9333,
+     0.5333
+    ]
+   },
+   {
+    "name": "Tên rút gọn, có BGE-M3",
+    "values": [
+     1.0,
+     1.0,
+     0.88,
+     0.963,
+     1.0,
+     0.9667,
+     0.9,
+     0.9667
+    ]
+   }
+  ]
+ }
+}

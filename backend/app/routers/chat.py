@@ -1,8 +1,9 @@
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app.config import ARTIFACTS_DIR
+from app import chat_history
+from app.config import ARTIFACTS_DIR, settings
 from app.database import (
     export_dpo_feedback_jsonl,
     get_chat_feedback_stats,
@@ -18,9 +19,12 @@ from app.database import (
 from app.ml.continual_learning import get_current_time_context, get_event_spec
 from app.schemas import ChatFeedbackRequest, ChatRequest
 from app.auth import AuthToken, optional_user_id, resolve_user_id
+from app.security import check_llm_model, client_ip, limiter, redact_pii
 from app.state import app_state
 
 router = APIRouter(prefix="/api/chat", tags=["Model 1 · Local LLM Chatbot & NLP"])
+SHARED_ACCOUNT = ("Cảm ơn góp ý của bạn. Tài khoản dùng thử có nhiều người dùng chung nên câu chat không được lưu. "
+                  "Đăng ký tài khoản riêng để trợ lý nhớ phong cách bạn thích nhé!")
 
 
 @router.get("/ollama-status")
@@ -30,28 +34,31 @@ async def get_ollama_status():
 
 
 @router.post("")
-async def chat_with_concierge(payload: ChatRequest, x_auth_token: Optional[str] = AuthToken):
+async def chat_with_concierge(payload: ChatRequest, request: Request, x_auth_token: Optional[str] = AuthToken):
+    # Khách (không token) vẫn chat được nhưng không đọc/ghi hồ sơ của bất kỳ ai
     authed_user_id = optional_user_id(payload.user_id, x_auth_token)
-    user = get_user_by_id(payload.user_id)
+    limiter.check(f"llm:{authed_user_id or client_ip(request)}", limit=settings.CHAT_LIMIT_PER_MINUTE, window_s=60)
+    payload.user_id = authed_user_id
+    user = get_user_by_id(authed_user_id) if authed_user_id else None
     user_name = user["display_name"].split("(")[0].strip() if user else "bạn"
-    user_ratings = get_user_ratings(payload.user_id)
+    user_ratings = get_user_ratings(payload.user_id) if user else []
     existing_excluded = user.get("excluded_genres", []) if user else []
     existing_moods = user.get("today_moods", []) if user else []
     dismissed_ids = get_dismissed_movie_ids(payload.user_id) if user else []
-    user_memories = get_user_positive_chat_memories(payload.user_id, limit=3)
+    # Tài khoản dùng thử có nhiều người dùng chung: câu cũ có thể là chat của người khác
+    user_memories = get_user_positive_chat_memories(payload.user_id, limit=3) if user and not user["is_demo"] else []
 
     res = await app_state.chatbot.reply(
         message=payload.message,
         user_id=payload.user_id,
         user_name=user_name,
         user_ratings=user_ratings,
-        history=payload.history,
-        override_ollama_model=payload.ollama_model,
+        history=[h.model_dump() for h in payload.history],
+        override_ollama_model=check_llm_model(payload.ollama_model),
+        dismissed_movie_ids=dismissed_ids,
         extra_excluded_genres=existing_excluded,
         user_memories=user_memories,
     )
-    if dismissed_ids:
-        res["recommended_movies"] = [m for m in res["recommended_movies"] if m["id"] not in dismissed_ids]
 
     # ĐỒNG BỘ TỨC THỜI THEO PHIÊN (Model 1 Chatbot -> Model 2 Web Homepage!):
     # Nếu Model 1 trích xuất được thể loại thích / thể loại tránh / tâm trạng mới trong cuộc chat,
@@ -80,7 +87,7 @@ async def chat_with_concierge(payload: ChatRequest, x_auth_token: Optional[str] 
             excluded_genres=merged_excluded,
             today_moods=merged_moods,
             only_today=True,
-            rule_text=payload.message[:140],
+            rule_text="",  # chỉ lưu sở thích đã hiểu, không lưu câu chat
         )
 
         time_ctx = get_current_time_context()
@@ -122,6 +129,8 @@ async def chat_with_concierge(payload: ChatRequest, x_auth_token: Optional[str] 
 
     res["profile_updated"] = profile_updated
     res["synced_signals"] = synced_signals
+    if user and not user["is_demo"] and payload.history_id is not None:
+        return chat_history.keep_turn(authed_user_id, payload.history_id, payload.message, res)
     return res
 
 
@@ -133,14 +142,16 @@ def submit_chat_feedback(payload: ChatFeedbackRequest, x_auth_token: Optional[st
     - 👎: Lưu để tạo cặp (chosen 👍, rejected 👎) xuất ra `backend/artifacts/dpo_feedback.jsonl` cho DPO Fine-tuning.
     """
     payload.user_id = resolve_user_id(payload.user_id, x_auth_token)
+    if get_user_by_id(payload.user_id)["is_demo"]:
+        return {"status": "ok", "message": SHARED_ACCOUNT}
     saved = insert_chat_feedback(
         user_id=payload.user_id,
-        prompt=payload.prompt,
-        response=payload.response,
+        prompt=redact_pii(payload.prompt),
+        response=redact_pii(payload.response),
         rating_vote=payload.rating_vote,
         target_type=payload.target_type,
         movie_id=payload.movie_id,
-        comment=payload.comment,
+        comment=redact_pii(payload.comment),
     )
     dpo_exported = export_dpo_feedback_jsonl(ARTIFACTS_DIR / "dpo_feedback.jsonl")
     stats = get_chat_feedback_stats(payload.user_id)

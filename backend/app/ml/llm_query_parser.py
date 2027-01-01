@@ -16,6 +16,8 @@ from typing import Optional
 import httpx
 
 from app.config import settings
+from app.ml import trace
+from app.ml.model_choice import chosen
 from app.ml.query_understanding import COUNTRY_LEXICON, GENRES, QueryUnderstanding, merge_llm_result
 
 _OFFLINE_UNTIL = 0.0
@@ -39,29 +41,43 @@ SYSTEM = (
 )
 
 
-async def refine_with_llm(rule: QueryUnderstanding, override_model: Optional[str] = None) -> QueryUnderstanding:
+async def ask_labels(text: str, override_model: Optional[str] = None) -> Optional[dict]:
+    """Nhãn thể loại và quốc gia Qwen đọc được từ câu; None khi Ollama tắt, quá giờ hoặc trả sai khuôn."""
     global _OFFLINE_UNTIL
-    if time.time() < _OFFLINE_UNTIL:
-        return rule
+    if chosen("qwen") == "off" or time.time() < _OFFLINE_UNTIL:
+        return None
     model = (override_model or settings.OLLAMA_MODEL).strip() or settings.OLLAMA_MODEL
     body = {
         "model": model,
         "stream": False,
+        "keep_alive": settings.OLLAMA_KEEP_ALIVE,
         "format": SCHEMA,
         "options": {"temperature": 0.0, "num_predict": 160},
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": rule.raw_query}],
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text[:600]}],
     }
     try:
-        async with httpx.AsyncClient(timeout=settings.LLM_QUERY_PARSER_TIMEOUT) as client:
-            r = await client.post(f"{settings.OLLAMA_BASE_URL}/api/chat", json=body)
-            r.raise_for_status()
-            content = r.json()["message"]["content"]
-        data = json.loads(content)
-        if not isinstance(data, dict):
-            return rule
-        return merge_llm_result(rule, data)
+        with trace.step("qwen", model=model, purpose="read_request"):
+            async with httpx.AsyncClient(timeout=settings.LLM_QUERY_PARSER_TIMEOUT) as client:
+                r = await client.post(f"{settings.OLLAMA_BASE_URL}/api/chat", json=body)
+                r.raise_for_status()
+                data = json.loads(r.json()["message"]["content"])
+        return data if isinstance(data, dict) else None
     except (httpx.ConnectError, httpx.ConnectTimeout):
         _OFFLINE_UNTIL = time.time() + 60
-        return rule
+        return None
     except Exception:
-        return rule
+        return None
+
+
+async def refine_with_llm(rule: QueryUnderstanding, override_model: Optional[str] = None) -> QueryUnderstanding:
+    data = await ask_labels(rule.raw_query, override_model)
+    return merge_llm_result(rule, data) if data else rule
+
+
+async def guess_request(rule: QueryUnderstanding, override_model: Optional[str] = None) -> dict:
+    """Câu mà bộ luật đọc không ra: Qwen đoán thể loại và nước. Chỉ dùng để hỏi lại 'ý bạn là ... phải không?'."""
+    data = await ask_labels(rule.raw_query, override_model) or {}
+    genres = [g for g in data.get("included_genres") or [] if g in GENRES]
+    countries = [c for c in data.get("countries") or [] if c in COUNTRY_LEXICON]
+    # đoán từ ba thể loại trở lên là đang liệt kê bừa, không phải hiểu câu
+    return {"genres": genres, "countries": countries} if 0 < len(genres) + len(countries) and len(genres) <= 2 and len(countries) <= 1 else {}

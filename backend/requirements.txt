@@ -1,7 +1,8 @@
-fastapi==0.115.6
+fastapi==0.168.5
+starlette==1.11.2
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
-python-dotenv==1.0.1
+python-dotenv==1.2.2
 numpy==2.2.1
 pandas==2.2.3
 scikit-learn==1.6.1

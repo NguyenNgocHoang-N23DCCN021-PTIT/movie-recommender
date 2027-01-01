@@ -28,7 +28,7 @@ from app.schemas import (
     NaturalConstraintRequest,
     OnboardingRequest,
 )
-from app.auth import AuthToken, resolve_user_id
+from app.auth import AuthToken, resolve_user_id, viewer_id
 from app.state import app_state
 
 router = APIRouter(prefix="/api/recommend", tags=["Recommendations"])
@@ -40,7 +40,8 @@ def list_demo_users():
 
 
 @router.get("/personalized/{user_id}")
-def get_personalized(user_id: int, top_k: int = Query(default=12, ge=10, le=30)):
+def get_personalized(user_id: int, top_k: int = Query(default=12, ge=10, le=30), x_auth_token: Optional[str] = AuthToken):
+    user_id = resolve_user_id(user_id, x_auth_token)
     user = get_user_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
@@ -73,7 +74,8 @@ def get_personalized(user_id: int, top_k: int = Query(default=12, ge=10, le=30))
 
 
 @router.post("/mood-search")
-def mood_search(payload: MoodSearchRequest):
+def mood_search(payload: MoodSearchRequest, x_auth_token: Optional[str] = AuthToken):
+    payload.user_id = viewer_id(payload.user_id, x_auth_token)
     user = get_user_by_id(payload.user_id) if payload.user_id else None
     user_ratings = get_user_ratings(payload.user_id) if payload.user_id else []
     dismissed_ids = get_dismissed_movie_ids(payload.user_id) if payload.user_id else []

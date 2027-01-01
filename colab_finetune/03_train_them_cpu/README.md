@@ -13,3 +13,12 @@ File `backend/data/nlp/movie_reviews_labeled.csv`, 2 cột `text,label`, nhãn `
 Từ 50 dòng trở lên script tự tách 20% để chấm riêng (`val_macro_f1_movie_real`). Không chép câu của bộ test 100 ca hoặc bộ holdout vào file này, nếu không điểm đánh giá sẽ bị “học tủ”.
 
 Chạy trên máy (Windows PowerShell): `$env:PYTHONUTF8="1"; cd backend; python scripts/train_movie_sentiment.py`
+
+## Ghi mã SHA-256 sau khi chép file
+
+Backend chỉ nạp file `.joblib` có mã SHA-256 trong `backend/artifacts/checksums.json`, vì joblib có thể chứa mã lạ. Sau khi chép `vi_sentiment_movie.joblib` do chính bạn huấn luyện, chạy:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -c "from app.config import ARTIFACTS_DIR; from app.security import register_artifact; register_artifact(ARTIFACTS_DIR / 'vi_sentiment_movie.joblib')"
+```

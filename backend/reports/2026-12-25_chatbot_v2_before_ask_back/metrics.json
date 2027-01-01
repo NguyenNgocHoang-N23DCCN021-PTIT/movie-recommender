@@ -1,0 +1,95 @@
+{
+ "run_id": "2026-12-25_chatbot_v2_before_ask_back",
+ "date": "2026-12-25",
+ "task": "chatbot",
+ "model": "Trước khi biết hỏi lại",
+ "in_use": false,
+ "test": {
+  "intent_vi": {
+   "n": 60,
+   "acc": 0.9667
+  },
+  "intent_en": {
+   "n": 21,
+   "acc": 0.9524
+  },
+  "rag_retrieval": {
+   "n": 30,
+   "recall@5": 0.8333
+  },
+  "rag_constraints": {
+   "n": 50,
+   "rate": 0.88
+  },
+  "reading": {
+   "n": 27,
+   "rate": 0.3704
+  },
+  "no_wrong_guess": {
+   "n": 15,
+   "rate": 0.0
+  },
+  "no_needless_question": {
+   "n": 40,
+   "rate": 1.0
+  },
+  "right_film_shown": {
+   "n": 30,
+   "rate": 0.8333
+  },
+  "plot_present": {
+   "n": 30,
+   "rate": 0.5333
+  },
+  "plot_absent": {
+   "n": 30,
+   "rate": 0.1333
+  },
+  "noise_holdout4": {
+   "n": 40,
+   "passed": 23,
+   "rate": 0.575
+  }
+ },
+ "comparison": {
+  "title": "Chatbot trên các tập đánh giá",
+  "groups": [
+   "Ý định, câu Việt\n(n = 60)",
+   "Ý định, câu Anh\n(n = 21)",
+   "Đúng thể loại,\nquốc gia, phủ định\n(n = 50)",
+   "Câu gõ hỏng,\nthiếu ý, lạc đề\n(n = 27)",
+   "Phim không có trong\nkho: không đoán bừa\n(n = 15)",
+   "Tả phim có trong\nkho: ra đúng phim\n(n = 30)",
+   "Câu mới, phim không\ncó: không đoán bừa\n(n = 30)",
+   "Câu mới, phim có\ntrong kho: ra đúng\n(n = 30)"
+  ],
+  "versions": [
+   {
+    "name": "Bản đầu tiên",
+    "values": [
+     0.9167,
+     0.6667,
+     0.74,
+     0.3333,
+     0.6,
+     0.4333,
+     0.6667,
+     0.2667
+    ]
+   },
+   {
+    "name": "Trước khi biết hỏi lại",
+    "values": [
+     0.9667,
+     0.9524,
+     0.88,
+     0.3704,
+     0.0,
+     0.8333,
+     0.1333,
+     0.5333
+    ]
+   }
+  ]
+ }
+}

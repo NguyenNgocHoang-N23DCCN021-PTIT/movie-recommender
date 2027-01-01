@@ -1,36 +1,80 @@
 {
- "so_cau": 1030,
- "so_fold": 5,
- "accuracy": 0.9932,
- "macro_f1": 0.9926,
- "so_cau_sai": 7,
- "vi_du_sai": [
+ "n": 1207,
+ "n_folds": 5,
+ "accuracy": 0.9851,
+ "macro_f1": 0.9844,
+ "n_errors": 18,
+ "error_examples": [
   {
    "text": "tùy bạn quyết",
    "label": "recommend_movie"
-  },
-  {
-   "text": "hey bạn ơi rảnh không",
-   "label": "chitchat"
   },
   {
    "text": "phỏng vấn lập trình viên hay hỏi gì",
    "label": "chitchat"
   },
   {
-   "text": "trang web này có mất phí không",
-   "label": "chitchat"
-  },
-  {
-   "text": "đọc truyện tranh anime hay manga thích hơn",
-   "label": "chitchat"
-  },
-  {
-   "text": "what should i watch tonight",
-   "label": "clarify_movie"
+   "text": "thoi ban chon giup minh di",
+   "label": "recommend_movie"
   },
   {
    "text": "kdrama lãng mạn học đường",
+   "label": "recommend_movie"
+  },
+  {
+   "text": "cdrama cổ trang tiên hiệp",
+   "label": "recommend_movie"
+  },
+  {
+   "text": "coi chừng té nha",
+   "label": "chitchat"
+  },
+  {
+   "text": "coi như mình chưa nói gì",
+   "label": "chitchat"
+  },
+  {
+   "text": "xem tử vi hôm nay",
+   "label": "chitchat"
+  },
+  {
+   "text": "coi bói cho mình đi",
+   "label": "chitchat"
+  },
+  {
+   "text": "what should I cook for dinner",
+   "label": "chitchat"
+  },
+  {
+   "text": "translate this sentence please",
+   "label": "chitchat"
+  },
+  {
+   "text": "watch out for that car",
+   "label": "chitchat"
+  },
+  {
+   "text": "good night",
+   "label": "chitchat"
+  },
+  {
+   "text": "recommend me a restaurant",
+   "label": "chitchat"
+  },
+  {
+   "text": "what is good on netflix",
+   "label": "clarify_movie"
+  },
+  {
+   "text": "films about friendship",
+   "label": "recommend_movie"
+  },
+  {
+   "text": "something light and funny",
+   "label": "recommend_movie"
+  },
+  {
+   "text": "a thriller with a plot twist",
    "label": "recommend_movie"
   }
  ]

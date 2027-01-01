@@ -38,4 +38,6 @@ npm.cmd run dev
 ```
 Truy cập ứng dụng tại: **http://localhost:5173**
 
+Cài lần đầu, kết quả đo và phần bảo mật của Model 1: xem [`docs/model1_upgrade.md`](docs/model1_upgrade.md).
+
 Xem hướng dẫn chi tiết cách chạy 2 Notebook Fine-tune trên Google Colab tại [`colab_finetune/README.md`](colab_finetune/README.md).
