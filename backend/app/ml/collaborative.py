@@ -27,7 +27,7 @@ class EASERecommender:
     - Nhánh Rating Autoencoder (X_centered): tái tạo điểm sao hiệu chuẩn trên thang [1.0, 5.0] (RMSE thấp)
     """
 
-    def __init__(self, l2_reg: float = 220.0, rating_reg: float = 120.0, rank_blend: float = 0.52):
+    def __init__(self, l2_reg: float = 120.0, rating_reg: float = 120.0, rank_blend: float = 0.52):
         self.l2_reg = l2_reg
         self.rating_reg = rating_reg
         self.rank_blend = rank_blend
@@ -69,8 +69,8 @@ class EASERecommender:
             mi = self.m2i[mid]
             R[ui, mi] = val
             M[ui, mi] = 1.0
-            # Tín hiệu implicit có trọng số theo mức độ thích (phim >=3.5 nổi bật hơn)
-            X_imp[ui, mi] = 1.0 if val >= 3.5 else 0.55
+            # Tín hiệu implicit phân bậc theo mức độ thích (phim chê <=2.5 chỉ giữ trọng số rất nhỏ 0.15)
+            X_imp[ui, mi] = 1.0 if val >= 4.0 else (0.50 if val >= 3.0 else 0.15)
 
         self.global_mean = float(np.sum(R) / max(1.0, np.sum(M)))
         u_counts = np.sum(M, axis=1)
@@ -143,11 +143,11 @@ class LightGCNRecommender:
 
     def __init__(
         self,
-        emb_dim: int = 32,
-        n_layers: int = 3,
-        lr: float = 0.055,
+        emb_dim: int = 64,
+        n_layers: int = 2,
+        lr: float = 0.050,
         reg: float = 1e-4,
-        epochs: int = 55,
+        epochs: int = 70,
         bpr_blend: float = 0.50,
     ):
         self.emb_dim = emb_dim

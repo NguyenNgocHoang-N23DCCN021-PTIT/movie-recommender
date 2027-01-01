@@ -317,7 +317,16 @@ class RuleQueryParser:
         in_neg = lambda m: any(s <= m.start and m.end <= e for s, e in scopes)
 
         genre_matches = self.genre_matcher.find(tokens, sentence_noacc)
-        country_matches = self.country_matcher.find(tokens, sentence_noacc)
+        raw_country_matches = self.country_matcher.find(tokens, sentence_noacc)
+        # Tránh nhầm từ ghép tiếng Việt ('chủ nhật', 'sinh nhật', 'cập nhật', 'nhật ký') thành nước Nhật Bản
+        country_matches = []
+        for m in raw_country_matches:
+            if m.keyword == "nhật":
+                prev_t = strip_accents(tokens[m.start - 1]) if m.start > 0 else ""
+                next_t = strip_accents(tokens[m.end]) if m.end < len(tokens) else ""
+                if prev_t in {"chu", "sinh", "cap"} or next_t in {"ky"}:
+                    continue
+            country_matches.append(m)
         mood_matches = self.mood_matcher.find(tokens, sentence_noacc)
 
         inc: Set[str] = {m.label for m in genre_matches if not in_neg(m)}

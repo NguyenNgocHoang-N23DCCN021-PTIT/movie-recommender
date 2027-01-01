@@ -36,7 +36,7 @@ FORCE_RECOMMEND = [
 ]
 MOVIE_WORDS = {
     "phim", "film", "movie", "movies", "xem", "coi", "netflix", "rạp", "series", "anime", "kdrama", "cdrama",
-    "trailer", "recommend", "bộ",
+    "trailer", "recommend",
 }
 # Từ chỉ là đại từ/cảm thán, không phải tên riêng khi viết hoa đầu câu
 _ATTR_PATTERNS = [
@@ -83,9 +83,12 @@ class IntentClassifier:
         return list(dict.fromkeys(rows))
 
     def _fit(self):
+        from sklearn.calibration import CalibratedClassifierCV
+        from sklearn.ensemble import VotingClassifier
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import FeatureUnion, Pipeline
+        from sklearn.svm import LinearSVC
 
         rows = self._load_rows()
         X = [self._prep(t) for t, _ in rows]
@@ -94,10 +97,13 @@ class IntentClassifier:
             return
         self.model = Pipeline([
             ("feats", FeatureUnion([
-                ("word", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)),
-                ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), sublinear_tf=True)),
+                ("word", TfidfVectorizer(ngram_range=(1, 3), sublinear_tf=True)),
+                ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), sublinear_tf=True)),
             ])),
-            ("clf", LogisticRegression(C=4.0, max_iter=2000, class_weight="balanced")),
+            ("clf", VotingClassifier([
+                ("lr", LogisticRegression(C=8.0, max_iter=2000, class_weight="balanced")),
+                ("svc", CalibratedClassifierCV(LinearSVC(C=0.8, class_weight="balanced", random_state=42), cv=3)),
+            ], voting="soft")),
         ])
         self.model.fit(X, y)
         self.n_train = len(rows)
@@ -130,8 +136,6 @@ class IntentClassifier:
         for key in ("included_genres", "excluded_genres", "countries", "excluded_countries", "referenced_titles"):
             if nlp_info.get(key):
                 slots.append(key)
-        if nlp_info.get("negation_clauses"):
-            slots.append("negation")
         if any(re.search(p, low) for p in _ATTR_PATTERNS) or _has_proper_noun_slot(raw):
             slots.append("attribute")
         moods = bool(nlp_info.get("moods"))

@@ -42,6 +42,9 @@ def test_parser_v2(parser, q, inc, exc):
 def test_country_negation(parser):
     r = parser.parse("không xem phim Hàn, thích phim Mỹ")
     assert r.countries == ["Mỹ"] and r.excluded_countries == ["Hàn Quốc"]
+    # 'chủ nhật', 'sinh nhật' không được hiểu nhầm thành Nhật Bản
+    assert "Nhật Bản" not in parser.parse("tối chủ nhật xem phim gì nhỉ").countries
+    assert "Nhật Bản" not in parser.parse("sinh nhật đi xem phim với bạn").countries
 
 
 def test_override_rule(parser):
@@ -58,6 +61,8 @@ def test_override_rule(parser):
         ("phim của Tom Cruise", "recommend_movie"),
         ("phim ngắn dưới 90 phút", "recommend_movie"),
         ("phim không kinh dị", "recommend_movie"),
+        ("hôm qua mua đôi giày chạy bộ đi êm chân ghê", "chitchat"),
+        ("toi nay ranh khong biet mo phim gi len xem", "clarify_movie"),
     ],
 )
 def test_intent_v2(parser, msg, gold):
@@ -81,6 +86,9 @@ def nlp():
         ("Phim không tệ nhưng cũng không xuất sắc.", "NEU"),
         ("Phim dài khoảng 2 tiếng.", "NEU"),
         ("Phim đỉnh của chóp luôn", "POS"),
+        ("Phim có thời lượng khoảng 1 giờ 50 phút, phù hợp khán giả từ 13 tuổi trở lên.", "NEU"),
+        ("Phim lấy cảm hứng từ cuốn hồi ký xuất bản năm 2012 của một nhà báo.", "NEU"),
+        ("Trailer cắt cảnh nào cũng đỉnh mà vô phim thật nhạt toẹt, đúng kiểu lừa tình.", "NEG"),
     ],
 )
 def test_sentiment_v2(nlp, text, gold):

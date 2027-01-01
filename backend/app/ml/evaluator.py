@@ -77,11 +77,11 @@ def run_benchmark(
     ]
 
     # 1. Model 2 — Bản chỉ học Ratings (Ablation)
-    gcn_ratings_only = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.50)
+    gcn_ratings_only = LightGCNRecommender(emb_dim=64, n_layers=2, lr=0.050, reg=1e-4, epochs=70, bpr_blend=0.50)
     gcn_ratings_only.fit(train_ratings, all_movie_ids, seed=seed, use_artifact=False, behavior_events=None)
 
     # 2. Model 2 — Bản Full (Ratings + Hành vi Web/Chat/Review + Nội dung phim cho Cold-Start)
-    gcn_multi = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+    gcn_multi = LightGCNRecommender(emb_dim=64, n_layers=2, lr=0.050, reg=1e-4, epochs=70, bpr_blend=0.52)
     gcn_multi.fit(train_ratings, all_movie_ids, seed=seed, use_artifact=False, behavior_events=safe_behaviors)
 
     semantic = SemanticMovieIndex()
@@ -185,7 +185,7 @@ def run_benchmark(
     reranker_info: Optional[dict] = None
     if include_reranker:
         def _gcn_builder(tr_ratings):
-            gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+            gcn = LightGCNRecommender(emb_dim=64, n_layers=2, lr=0.050, reg=1e-4, epochs=70, bpr_blend=0.52)
             gcn.fit(tr_ratings, all_movie_ids, seed=seed, use_artifact=False, behavior_events=safe_behaviors)
             return gcn
 

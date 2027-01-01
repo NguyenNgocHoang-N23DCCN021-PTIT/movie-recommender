@@ -48,7 +48,7 @@ class HybridRecommenderEngine:
         # Cho phép dùng lại Model 1 (NLP) đã nạp khi huấn luyện lại Model 2 ở luồng nền
         self.nlp = nlp or VietnameseNLP()
         self.semantic = SemanticMovieIndex()
-        self.lightgcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=55, bpr_blend=0.52)
+        self.lightgcn = LightGCNRecommender(emb_dim=64, n_layers=2, lr=0.050, reg=1e-4, epochs=70, bpr_blend=0.52)
 
         self.movies: List[dict] = []
         self.movie_by_id: Dict[int, dict] = {}
@@ -147,8 +147,8 @@ class HybridRecommenderEngine:
                 by_user[u].append((mid, r))
 
             def _gcn_builder(tr_ratings):
-                # Các fold nội bộ chỉ để sinh đặc trưng out-of-fold -> dùng 25 epoch cho nhanh gấp đôi
-                gcn = LightGCNRecommender(emb_dim=32, n_layers=3, lr=0.055, reg=1e-4, epochs=25, bpr_blend=0.52)
+                # Các fold nội bộ chỉ để sinh đặc trưng out-of-fold -> dùng 30 epoch cho nhanh
+                gcn = LightGCNRecommender(emb_dim=64, n_layers=2, lr=0.050, reg=1e-4, epochs=30, bpr_blend=0.52)
                 gcn.fit(tr_ratings, movie_ids, use_artifact=False, behavior_events=behavior_events)
                 return gcn
 

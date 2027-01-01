@@ -1,0 +1,59 @@
+{
+ "du_lieu": "colab (chia sẵn, không theo thời gian)",
+ "so_user_cham": 591,
+ "so_phim": 999,
+ "ket_qua": {
+  "MostPop": {
+   "HitRate@10_pct": 55.0,
+   "HitRate@20_pct": 66.8,
+   "ty_le_loi_pct": 45.0,
+   "Precision@10": 0.1144,
+   "Recall@10": 0.1148,
+   "NDCG@10": 0.1637,
+   "phu_catalog_pct": 5.4
+  },
+  "LightGCN (mô hình cũ)": {
+   "HitRate@10_pct": 69.5,
+   "HitRate@20_pct": 77.3,
+   "ty_le_loi_pct": 30.5,
+   "Precision@10": 0.1611,
+   "Recall@10": 0.1857,
+   "NDCG@10": 0.2234,
+   "phu_catalog_pct": 11.6
+  },
+  "EASE^R": {
+   "HitRate@10_pct": 78.5,
+   "HitRate@20_pct": 84.4,
+   "ty_le_loi_pct": 21.5,
+   "Precision@10": 0.2315,
+   "Recall@10": 0.2719,
+   "NDCG@10": 0.3331,
+   "phu_catalog_pct": 42.4
+  },
+  "Model 2 mới: EASE ∪ LightGCN → GBDT": {
+   "HitRate@10_pct": 78.5,
+   "HitRate@20_pct": 84.4,
+   "ty_le_loi_pct": 21.5,
+   "Precision@10": 0.2315,
+   "Recall@10": 0.2719,
+   "NDCG@10": 0.3331,
+   "phu_catalog_pct": 42.4
+  }
+ },
+ "reranker": {
+  "n_folds": 2,
+  "train_rows": 158034,
+  "positive_rate": 0.0427,
+  "is_fitted": true,
+  "selection": {
+   "ndcg10_gbdt": 0.2234,
+   "ndcg10_ease": 0.2296,
+   "chosen": "ease"
+  }
+ },
+ "thoi_gian_train_s": {
+  "LightGCN": 1.7,
+  "EASE": 0.2,
+  "GBDT_stacking": 19.6
+ }
+}

@@ -55,7 +55,7 @@ class AppState:
     @staticmethod
     def _data_signature(movies: list, ratings: list, events: list) -> tuple:
         r_sum = round(sum(r[2] for r in ratings), 2) if ratings else 0.0
-        return (len(movies), len(ratings), r_sum, len(events), bool(settings.ENABLE_LEARNED_RERANKER))
+        return ("v3.1-tuned", len(movies), len(ratings), r_sum, len(events), bool(settings.ENABLE_LEARNED_RERANKER))
 
     def _cache_path(self):
         return ARTIFACTS_DIR / ".model2_startup_cache.joblib"

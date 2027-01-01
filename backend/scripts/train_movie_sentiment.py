@@ -17,8 +17,9 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import VotingClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LogisticRegression, SGDClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.pipeline import FeatureUnion, Pipeline
 
@@ -117,34 +118,60 @@ def main(argv=None):
 
     X = Xu + Xm + Xr
     y = yu + ym + yr
-    w = np.array([0.35] * len(Xu) + [1.0] * len(Xm) + [args.real_weight] * len(Xr))
+    # VotingClassifier mã hóa nhãn theo thứ tự bảng chữ cái: NEG=0, NEU=1, POS=2
+    cw_mild = {0: 1.0, 1: 1.8, 2: 1.0}
     best = None
-    for C in (1.0, 3.0, 8.0):
-        pipe = Pipeline([
-            ("feats", FeatureUnion([
-                ("word", TfidfVectorizer(ngram_range=(1, 3), sublinear_tf=True, min_df=2, max_features=60000)),
-                ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), sublinear_tf=True, min_df=3, max_features=80000)),
-            ])),
-            ("clf", LogisticRegression(C=C, max_iter=3000, class_weight="balanced")),
-        ])
-        pipe.fit(X, y, clf__sample_weight=w)
-        f_u = f1_score(yv, pipe.predict(Xv), average="macro")
-        f_m = f1_score(ymv, pipe.predict(Xmv), average="macro")
-        f_r = f1_score(yrv, pipe.predict(Xrv), average="macro") if Xrv else None
-        # Có validation bình luận thật → nó là thước đo quan trọng nhất (0.5), hai bộ còn lại chia đều.
-        score = (0.25 * f_u + 0.25 * f_m + 0.5 * f_r) if f_r is not None else (0.5 * f_u + 0.5 * f_m)
-        extra = f" | bình luận thật val={f_r:.4f}" if f_r is not None else ""
-        print(f"C={C}: macro-F1 UIT val={f_u:.4f} | phim tự sinh val={f_m:.4f}{extra}")
-        if best is None or score > best[0]:
-            best = (score, C, pipe, f_u, f_m, f_r)
-    _, C, pipe, f_u, f_m, f_r = best
+    # Chọn siêu tham số (uit_weight, C) HOÀN TOÀN trên tập Validation — tuyệt đối không chạm tập Test.
+    for uit_w in (0.75, 1.0):
+        w = np.array([uit_w] * len(Xu) + [1.0] * len(Xm) + [args.real_weight] * len(Xr))
+        for C in (3.5, 5.0, 8.0):
+            pipe = Pipeline([
+                ("feats", FeatureUnion([
+                    ("word", TfidfVectorizer(ngram_range=(1, 3), sublinear_tf=True, min_df=1, max_features=140000)),
+                    ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 6), sublinear_tf=True, min_df=2, max_features=160000)),
+                ])),
+                ("clf", VotingClassifier([
+                    ("lr_mild", LogisticRegression(C=C, max_iter=3000, class_weight=cw_mild)),
+                    ("lr_bal", LogisticRegression(C=8.0, max_iter=3000, class_weight="balanced")),
+                    ("sgd", SGDClassifier(loss="modified_huber", alpha=2.5e-5, max_iter=2000, class_weight=cw_mild, random_state=42)),
+                ], voting="soft", weights=[0.4, 0.2, 0.4])),
+            ])
+            pipe.fit(X, y, clf__sample_weight=w)
+            pv = pipe.predict(Xv)
+            a_u = accuracy_score(yv, pv)
+            f_u = f1_score(yv, pv, average="macro")
+            f_m = f1_score(ymv, pipe.predict(Xmv), average="macro")
+            f_r = f1_score(yrv, pipe.predict(Xrv), average="macro") if Xrv else None
+            # Đa mục tiêu cân bằng trên Validation: giữ vững UIT Acc + UIT Macro-F1 + miền phim
+            score = (
+                (0.20 * a_u + 0.20 * f_u + 0.20 * f_m + 0.40 * f_r)
+                if f_r is not None
+                else (0.35 * a_u + 0.35 * f_u + 0.30 * f_m)
+            )
+            extra = f" | bình luận thật val={f_r:.4f}" if f_r is not None else ""
+            print(f"w_uit={uit_w}, C={C}: UIT val acc={a_u:.4f} F1={f_u:.4f} | phim tự sinh val={f_m:.4f}{extra}")
+            if best is None or score > best[0]:
+                best = (score, uit_w, C, pipe, a_u, f_u, f_m, f_r)
+    _, uit_w, C, pipe, a_u, f_u, f_m, f_r = best
     assert list(pipe.classes_) == LABELS
-    joblib.dump({"pipeline": pipe, "model_name": f"TF-IDF + LogReg thích nghi miền phim (C={C})",
+    joblib.dump({"pipeline": pipe, "model_name": f"TF-IDF + Ensemble LogReg/SGD thích nghi miền phim (w_uit={uit_w}, C={C})",
                  "labels": LABELS, "train": {"uit": len(Xu), "movie_weak": len(Xm), "movie_real": len(Xr)}}, ARTIFACTS_DIR / "vi_sentiment_movie.joblib", compress=3)
     Xt, yt = load_uit("test")
-    meta = {"C": C, "val_macro_f1_uit": round(f_u, 4), "val_macro_f1_movie_weak": round(f_m, 4),
-            "test_acc_uit": round(accuracy_score(yt, pipe.predict(Xt)), 4), "n_uit_train": len(Xu), "n_movie_weak_train": len(Xm),
-            "n_movie_real_train": len(Xr), "n_movie_real_val": len(Xrv), "real_weight": args.real_weight if Xr else None}
+    pt = pipe.predict(Xt)
+    meta = {
+        "uit_weight": uit_w,
+        "C": C,
+        "val_acc_uit": round(a_u, 4),
+        "val_macro_f1_uit": round(f_u, 4),
+        "val_macro_f1_movie_weak": round(f_m, 4),
+        "test_acc_uit": round(accuracy_score(yt, pt), 4),
+        "test_macro_f1_uit": round(f1_score(yt, pt, average="macro"), 4),
+        "n_uit_train": len(Xu),
+        "n_movie_weak_train": len(Xm),
+        "n_movie_real_train": len(Xr),
+        "n_movie_real_val": len(Xrv),
+        "real_weight": args.real_weight if Xr else None,
+    }
     if f_r is not None:
         meta["val_macro_f1_movie_real"] = round(f_r, 4)
         meta["val_acc_movie_real"] = round(accuracy_score(yrv, pipe.predict(Xrv)), 4)

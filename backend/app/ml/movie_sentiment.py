@@ -44,7 +44,7 @@ POS_WORDS: Dict[str, float] = {
     "đỉnh": 0.95, "đỉnh của chóp": 1.0, "đỉnh cao": 0.95, "vãi": 0.0, "hay vl": 1.0, "hay xỉu": 1.0,
     "xỉu": 0.0, "slay": 0.9, "bá cháy": 0.95, "out trình": 0.95, "chất như nước cất": 1.0, "ngầu": 0.75,
     "phê": 0.85, "đã": 0.0, "quá đã": 0.9, "hay dã man": 1.0, "dã man": 0.0, "10 điểm": 0.95,
-    "5 sao": 0.9, "10/10": 0.95, "cuốn vãi": 1.0, "xứng đáng": 0.8, "đáng": 0.4,
+    "5 sao": 0.9, "10/10": 0.95, "cuốn vãi": 1.0, "xứng đáng": 0.8, "đáng": 0.4, "cao tay": 0.85,
 }
 NEG_WORDS: Dict[str, float] = {
     "dở": 0.9, "dở tệ": 1.0, "dở ẹc": 1.0, "tệ": 0.95, "tệ hại": 1.0, "quá tệ": 1.0, "chán": 0.85,
@@ -60,12 +60,12 @@ NEG_WORDS: Dict[str, float] = {
     # lóng / teencode
     "như hạch": 1.0, "hạch": 0.8, "tào lao": 0.9, "tào lao bí đao": 1.0, "xàm": 0.9, "xàm xí": 0.95,
     "toang": 0.85, "non tay": 0.75, "cringe": 0.8, "lỏ": 0.85, "như cc": 1.0, "nhảm": 0.85, "hài nhảm": 0.85,
-    "muốn ngủ": 0.85, "muốn xỉu": 0.6, "chả có gì": 0.75, "không có gì": 0.0,
+    "muốn ngủ": 0.85, "muốn xỉu": 0.6, "chả có gì": 0.75, "không có gì": 0.0, "lừa tình": 0.75,
 }
 INTENSIFIERS = {"rất": 1.3, "quá": 1.3, "cực": 1.4, "cực kỳ": 1.45, "siêu": 1.4, "thật sự": 1.2, "vô cùng": 1.4,
                 "hơi": 0.6, "khá": 0.85, "lắm": 1.2, "vl": 1.4, "vãi": 1.4, "xỉu": 1.3, "dã man": 1.4, "luôn": 1.1}
 NEGATORS = ["không hề", "chẳng hề", "chưa bao giờ", "không phải", "không", "chẳng", "chả", "chưa", "ko", "k", "khong", "đâu có"]
-CONTRAST = {"nhưng", "tuy nhiên", "song", "nhưng mà", "có điều", "mỗi tội", "ai ngờ", "ai dè"}
+CONTRAST = {"nhưng", "tuy nhiên", "song", "nhưng mà", "có điều", "mỗi tội", "ai ngờ", "ai dè", "mà"}
 # Câu mỉa: 'Tuyệt vời, lại thêm...' / 'Hay đấy, nếu bạn thích ngủ' -> luật mỉa mai đơn giản
 SARCASM_PATTERNS = [r"(?<!\w)nếu bạn thích (ngủ|chán)", r"(?<!\w)lại thêm (một )?(phim|bộ)", r"\?\s*không,? không"]
 
@@ -118,6 +118,13 @@ class MovieSentimentRules:
         ints = self.int_matcher.find(toks, noacc)
         for m in self.matcher.find(toks, noacc):
             phrase = m.keyword
+            # Tránh nhầm danh từ ghép/loại từ tiếng Việt: 'khán giả', 'tác giả', 'giả tưởng', 'cuốn sách/hồi ký'
+            prev_t = toks[m.start - 1] if m.start > 0 else ""
+            next_t = toks[m.end] if m.end < len(toks) else ""
+            if phrase == "giả" and (prev_t in {"khán", "tác", "độc", "diễn", "học", "chuyên", "thính"} or next_t in {"tưởng", "thuyết", "sử", "định"}):
+                continue
+            if phrase == "cuốn" and next_t in {"sách", "truyện", "tiểu", "hồi", "nhật", "tập", "băng", "phim"}:
+                continue
             w = (POS_WORDS if m.label == "POS" else NEG_WORDS).get(phrase, 0.7)
             # phủ định trong 3 âm tiết phía trước (không vượt qua từ đánh giá khác)
             negated = any(0 <= m.start - n.end <= 3 for n in negs)
@@ -171,7 +178,8 @@ class MovieSentimentRules:
             hits += cs.hits
         low = " ".join(tokens)
         balanced = bool(re.search(r"không (\w+ ){0,2}nhưng cũng không", low)) or bool(
-            re.search(r"không có gì (đặc biệt|nổi bật)", low)) or bool(re.search(r"(bình thường|tạm được|xem cũng được)", low))
+            re.search(r"không có gì (đặc biệt|nổi bật)", low)) or bool(
+            re.search(r"(bình thường|tạm được|tạm ổn|xem cũng được|giải trí cũng được)", low))
         sarcasm = any(re.search(p, low) for p in SARCASM_PATTERNS)
         # 'X là điểm sáng duy nhất' -> phần còn lại tệ
         if re.search(r"điểm sáng duy nhất|điểm cộng duy nhất", low):
